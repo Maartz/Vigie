@@ -76,10 +76,16 @@ private func journey(_ app: TestApp<Vigie>, repo: any Repo, ada adaEmail: String
     try await app.jobs.triggerScheduled(CheckAllMonitorsJob.self)
     #expect(await app.mailbox.sentEmails.map(\.subject) == ["Local site is down"])
     #expect(await app.mailbox.sentEmails.map(\.to) == [adaEmail])
+    // The webhook goes out too. Nothing answers on port 9, so the job retries, then gives up.
+    #expect(app.jobs.discarded(SendWebhookJob.self).map(\.parameters.url) == ["https://127.0.0.1:9/hook"])
+    #expect(app.jobs.failedAttempts(SendWebhookJob.self) == 5)
     #expect(try await repo.query(Check.self).where { $0.monitorId == id }.all().map(\.status) == ["down", "down"])
 
-    // The monitor's page lists the outage, still going on.
-    #expect(try await ada.get(location).text.contains("Ongoing"))
+    // The monitor's page lists the outage, still going on, and its chart has no latency to draw.
+    let page = try await ada.get(location).text
+    #expect(page.contains("Ongoing"))
+    #expect(page.contains(#"<svg class="latency-chart""#))
+    #expect(page.contains("No answer yet"))
 
     // Anyone can read the public page, no account needed.
     let owner = try #require(try await repo.query(User.self).where { $0.email == adaEmail }.all().first)

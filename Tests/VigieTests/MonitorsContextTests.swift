@@ -8,15 +8,22 @@ func monitorValidation() async throws {
     _ = try await Monitor.validate(FormValues(["name": "Site", "url": "https://example.com"]).decode(Monitor.editable))
     let invalid = try FormValues(["name": "Site", "url": "example.com"]).decode(Monitor.editable)
     await #expect(throws: ValidationErrors.self) { try await Monitor.validate(invalid) }
+
+    // A blank URL gets one message, not "can't be blank" and the format's on top.
+    let blank = try FormValues(["name": "Site", "url": ""]).decode(Monitor.editable)
+    let errors = await #expect(throws: ValidationErrors.self) { try await Monitor.validate(blank) }
+    #expect(errors?["url"] == ["can't be blank"])
 }
 
-@Test("A webhook is optional, and only over https")
+@Test("A webhook is optional, over https, or over http to this machine outside prod")
 func webhookValidation() async throws {
     func monitor(webhook: String) throws -> Changes<Monitor> {
         try FormValues(["name": "Site", "url": "https://example.com", "webhookUrl": webhook]).decode(Monitor.editable)
     }
     _ = try await Monitor.validate(monitor(webhook: ""))
     _ = try await Monitor.validate(monitor(webhook: "https://hooks.slack.com/services/T0/B0/x"))
+    // Outside prod, http to this machine is allowed, for scripts/webhook-receiver.py.
+    _ = try await Monitor.validate(monitor(webhook: "http://127.0.0.1:9999/hook"))
     await #expect(throws: ValidationErrors.self) { try await Monitor.validate(monitor(webhook: "http://hooks.slack.com/x")) }
 }
 

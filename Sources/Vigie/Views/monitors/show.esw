@@ -16,6 +16,15 @@
         </dl>
     </section>
 
+    <section class="card latency-car">
+        <div class="card-header">
+          <h2>Latency, last 24h</h2>
+          <span class="muted mono"><%= latencySummary %></span>
+        </div>
+        <.latency-chart checks={checks} since={since} />
+    </section>
+
+
     <section class="card incidents-card">
         <h2>Incidents</h2>
         <% if incidents.isEmpty { %>

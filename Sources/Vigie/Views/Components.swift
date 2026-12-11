@@ -68,6 +68,49 @@ struct Icon: ESWComponent {
     }
 }
 
+/// Each check's latency since `since`, as a line, oldest on the left. A down check, or more
+/// than 5 minutes without a check, breaks the line, so an outage shows as a gap.
+struct LatencyChart: ESWComponent {
+    static let width = 600.0
+    static let height = 120.0
+
+    static func render(checks: [Check], since: Date) -> ESWLiveRender {
+        let lines = lines(checks, from: since, to: .now)
+        let summary = "Latency of \(checks.count) checks"
+        return #live("""
+        <svg class="latency-chart" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label={summary}>
+          <polyline :for={line in lines} :key={line} points={line} />
+        </svg>
+        """)
+    }
+
+    /// The `points` of one polyline per run of answered checks: time across, latency up,
+    /// scaled so the slowest check touches the top.
+    static func lines(_ checks: [Check], from start: Date, to end: Date) -> [String] {
+        let peak = Double(max(checks.compactMap(\.latencyMs).max() ?? 1, 1))
+        let span = max(end.timeIntervalSince(start), 1)
+        var runs: [[String]] = []
+        var previous: Date?
+        for check in checks {
+            guard let latency = check.latencyMs else {
+                previous = nil
+                continue
+            }
+            let x = width * check.createdAt.timeIntervalSince(start) / span
+            let y = height - 4 - (height - 8) * Double(latency) / peak
+            let point = String(format: "%.1f,%.1f", x, y)
+            if let previous, check.createdAt.timeIntervalSince(previous) <= 300 {
+                runs[runs.count - 1].append(point)
+            } else {
+                runs.append([point])
+            }
+            previous = check.createdAt
+        }
+        // One point draws nothing; doubled, its round caps draw a dot.
+        return runs.map { ($0.count == 1 ? $0 + $0 : $0).joined(separator: " ") }
+    }
+}
+
 extension Date {
     /// The time since this date, such as "2 h 5 min", never less than a minute.
     var elapsed: String {

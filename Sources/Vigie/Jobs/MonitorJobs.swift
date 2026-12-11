@@ -27,10 +27,12 @@ struct CheckMonitorJob: RoostJob {
         let repo = context.repo()
         guard let monitor = try await repo.get(Monitor.self, id: parameters.monitorID) else { return }
 
-        try await Self.record(await Self.ping(monitor.url), for: monitor, repo: repo, mailer: context.mailer ?? Mailer.delivery)
+        try await Self.record(await Self.ping(monitor.url), for: monitor, repo: repo, mailer: context.mailer, jobs: context.queue)
     }
 
-    static func record(_ latency: Int?, for monitor: Monitor, repo: any Repo, mailer: any MailDelivery = Mailer.delivery) async throws {
+    static func record(
+        _ latency: Int?, for monitor: Monitor, repo: any Repo, mailer: any MailDelivery = Mailer.delivery, jobs: (any RoostJobQueue)? = nil
+    ) async throws {
         let status = latency == nil ? "down" : "up"
         _ = try await repo.update(Monitor.self, id: monitor.id, Changes<Monitor>()
             .setting(\.lastStatus, to: status)
@@ -50,6 +52,10 @@ struct CheckMonitorJob: RoostJob {
               let previous = monitor.lastStatus,
               let user = try await repo.get(User.self, id: monitor.userId) else { return }
 
+        if let webhook = monitor.webhookUrl {
+            try await jobs?.push(SendWebhookJob.self, parameters: .init(url: webhook, text: "\(monitor.name) is \(status): \(monitor.url)"))
+        }
+
         try await mailer.deliver(Email(
             to: user.email, from: "Vigie <alerts@vigie.local>", subject: "\(monitor.name) is \(status)", body: "\(monitor.url) went from \(previous) to \(status).\n\n\(Roost.url("/monitors"))"
         ))
@@ -61,6 +67,40 @@ struct CheckMonitorJob: RoostJob {
         let response = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10)).1
         guard let status = (response as? HTTPURLResponse)?.statusCode, status < 400 else { return nil }
         return Int(Date().timeIntervalSince(start) * 1000)
+    }
+}
+
+struct SendWebhookJob: RoostJob {
+    struct Parameters: Codable, Sendable {
+        let url: String
+        let text: String
+    }
+
+    static var retryStrategy: RetryStrategy {
+        .exponentialJitter(maxAttempts: 5)
+    }
+
+    static var timeout: Duration {
+        .seconds(15)
+    }
+
+    func execute(parameters: Parameters, context _: JobContext) async throws {
+        guard let url = URL(string: parameters.url) else { return }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(Self.payload(parameters.text, for: url))
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode, (200 ..< 300).contains(status) else {
+            throw URLError(.badServerResponse)
+        }
+    }
+
+    static func payload(_ text: String, for url: URL) -> [String: String] {
+        let host = url.host ?? ""
+        let discord = ["discord.com", "discordapp.com"].contains { host == $0 || host.hasSuffix("." + $0) }
+        return [discord ? "content" : "text": text]
     }
 }
 

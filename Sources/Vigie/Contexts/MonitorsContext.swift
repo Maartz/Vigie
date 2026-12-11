@@ -44,6 +44,13 @@ struct MonitorsContext: ResourceContext {
             .all()
     }
 
+    func checks(of monitor: Monitor, since date: Date) async throws -> [Check] {
+        try await monitors.repo.query(Check.self)
+            .where { $0.monitorId == monitor.id && $0.createdAt >= date }
+            .orderBy(\.createdAt, .asc)
+            .all()
+    }
+
     func history(since date: Date) async throws -> [MonitorHistory] {
         let monitors = try await list()
         let checks = try await self.monitors.repo.query(Check.self)
@@ -57,14 +64,21 @@ struct MonitorsContext: ResourceContext {
 }
 
 extension Monitor {
-    static let editable = Permitted<Monitor>(\.name, \.url)
+    static let editable = Permitted<Monitor>(\.name, \.url, \.webhookUrl)
 
     static func validate(_ changes: Changes<Monitor>) async throws -> Changes<Monitor> {
         try await changes.trimmingWhitespace().validated(using: [
             .required(\.name),
             .required(\.url),
             .custom(\.url) { url in
-                ["http", "https"].contains(URLComponents(string: url)?.scheme ?? "") ? nil : "Enter an http:// or https:// URL"
+                url.isEmpty || ["http", "https"].contains(URLComponents(string: url)?.scheme ?? "") ? nil : "Enter an http:// or https:// URL"
+            },
+            .custom(\.webhookUrl) { url in
+                guard let url else { return nil }
+                let parts = URLComponents(string: url)
+                // local shenanigans
+                let local = Roost.env != .prod && parts?.scheme == "http" && ["127.0.0.1", "localhost"].contains(parts?.host ?? "")
+                return parts?.scheme == "https" || local ? nil : "Enter an https:// URL"
             },
         ])
     }

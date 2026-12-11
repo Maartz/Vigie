@@ -48,6 +48,18 @@ func incidents() async throws {
     }
 }
 
+@Test("A webhook gets Discord's format on Discord's hosts, and Slack's anywhere else")
+func webhookPayload() throws {
+    func payload(_ url: String) throws -> [String: String] {
+        try SendWebhookJob.payload("site is down", for: #require(URL(string: url)))
+    }
+    #expect(try payload("https://discord.com/api/webhooks/1/x") == ["content": "site is down"])
+    #expect(try payload("https://canary.discord.com/api/webhooks/1/x") == ["content": "site is down"])
+    #expect(try payload("https://discordapp.com/api/webhooks/1/x") == ["content": "site is down"])
+    #expect(try payload("https://hooks.slack.com/services/T0/B0/x") == ["text": "site is down"])
+    #expect(try payload("https://notdiscord.com/hook") == ["text": "site is down"])
+}
+
 @Test("The nightly purge drops the checks older than a week")
 func pruneOldChecks() async throws {
     try await withTestDatabase(Vigie.self) { repo in

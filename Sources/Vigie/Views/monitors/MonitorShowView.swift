@@ -4,6 +4,8 @@ import Roost
 struct MonitorShowView {
     let monitor: Monitor
     let incidents: [Incident]
+    let checks: [Check]
+    let since: Date
 
     var badgePath: String {
         "/badge/\(monitor.id)"
@@ -25,6 +27,12 @@ struct MonitorShowView {
         monitor.createdAt.formatted(date: .abbreviated, time: .omitted)
     }
 
+    var latencySummary: String {
+        let latencies = checks.compactMap(\.latencyMs).sorted()
+        guard let peak = latencies.last else { return "No answer yet" }
+        return "Median \(latencies[latencies.count / 2]) ms, peak \(peak) ms"
+    }
+
     func started(_ incident: Incident) -> String {
         incident.startedAt.formatted(date: .abbreviated, time: .shortened)
     }
@@ -33,4 +41,3 @@ struct MonitorShowView {
         incident.endedAt.map { incident.startedAt.elapsed(until: $0) } ?? "Ongoing"
     }
 }
-

@@ -9,6 +9,8 @@ struct MonitorController {
         let monitors = try await context
         let monitor = try await monitors.get(id)
         let incidents = try await monitors.incidents(of: monitor)
-        return try conn.render(MonitorShowView(monitor: monitor, incidents: incidents), title: monitor.name)
+        let since = Date.now.addingTimeInterval(-24 * 3600)
+        let checks = try await monitors.checks(of: monitor, since: since)
+        return try conn.render(MonitorShowView(monitor: monitor, incidents: incidents, checks: checks, since: since), title: monitor.name)
     }
 }

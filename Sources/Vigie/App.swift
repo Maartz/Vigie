@@ -35,7 +35,7 @@ struct Vigie: RoostApp {
     }
 
     var jobs: (any RoostJobQueue)? {
-        JobQueue.postgres(CheckMonitorJob.self)
+        JobQueue.postgres(CheckMonitorJob.self, SendWebhookJob.self)
     }
 
     var scheduledJobs: [ScheduledJobEntry] {

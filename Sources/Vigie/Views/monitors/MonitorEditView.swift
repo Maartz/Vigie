@@ -12,7 +12,11 @@ struct MonitorEditView {
         if let values {
             self.values = values
         } else {
-            self.values = ["name": String(describing: monitor.name), "url": String(describing: monitor.url)]
+            self.values = [
+                "name": String(describing: monitor.name),
+                "url": String(describing: monitor.url),
+                "webhookUrl": monitor.webhookUrl ?? "",
+            ]
         }
     }
 }
