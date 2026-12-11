@@ -1,0 +1,71 @@
+<main class="container">
+    <div class="page-header">
+        <div>
+            <h1>Monitors</h1>
+            <p>{subtitle}</p>
+        </div>
+        <div class="summary" :if={!monitors.isEmpty}>
+            <span class="pill up"><span class="dot"></span>{upCount} up</span>
+            <span class="pill down" :if={!down.isEmpty}><span class="dot"></span>{down.count} down</span>
+            <span class="pill mono" :if={averageLatency != nil}>{averageLatency ?? ""}</span>
+        </div>
+    </div>
+
+    <div :for={item in down} :key={item.monitor.id} class="alert" role="alert">
+        <.icon name="alert" />
+        <p><strong>{item.monitor.name} is down</strong> {since(item)}</p>
+        <a href={"/monitors/\(item.monitor.id)"}>View monitor</a>
+    </div>
+
+    <.card>
+        <.form action="/monitors" method="post" id="new-monitor" class="form-row" attributes={["esw-submit": "save", "esw-change": "validate", "esw-debounce": "300"]}>
+            <div class="field"><.input field={form[\Monitor.name]} label="Name" placeholder="Marketing site" /></div>
+            <div class="field wide"><.input field={form[\Monitor.url]} label="URL" type="url" placeholder="https://example.com" /></div>
+            <.button primary>Add monitor</.button>
+        </.form>
+    </.card>
+
+    <section class="card flush" :if={!monitors.isEmpty}>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col" style="width: 11%">Status</th>
+                    <th scope="col" style="width: 27%">Monitor</th>
+                    <th scope="col" style="width: 26%">Last 30 checks</th>
+                    <th scope="col" class="num" style="width: 10%">Uptime</th>
+                    <th scope="col" class="num" style="width: 11%">Latency</th>
+                    <th scope="col" style="width: 15%"><span class="visually-hidden">Actions</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr :for={item in monitors} :key={item.monitor.id} id={"monitor-\(item.monitor.id)"}>
+                    <td><.status-pill status={item.monitor.lastStatus} small /></td>
+                    <th scope="row">
+                        <div class="monitor-name"><strong>{item.monitor.name}</strong><span>{item.monitor.url}</span></div>
+                    </th>
+                    <td><.uptime-bars checks={item.checks} /></td>
+                    <td class="num">{item.uptimeText}</td>
+                    <td class="num muted">{latency(item)}</td>
+                    <td class="num">
+                        <div class="actions">
+                            <a class="btn icon" href={"/monitors/\(item.monitor.id)"} aria-label={"View \(item.monitor.name)"}><.icon name="eye" /></a>
+                            <a class="btn icon" href={"/monitors/\(item.monitor.id)/edit"} aria-label={"Edit \(item.monitor.name)"}><.icon name="pencil" /></a>
+                            <.form action={"/monitors/\(item.monitor.id)"} method="delete" id={"delete-monitor-\(item.monitor.id)"} attributes={["esw-submit": "delete"]}>
+                                <input type="hidden" name="id" value={item.monitor.id}>
+                                <button class="btn icon" type="submit" aria-label={"Delete \(item.monitor.name)"}><.icon name="trash" /></button>
+                            </.form>
+                        </div>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section class="card share">
+        <div>
+            <h2>Your public status page</h2>
+            <p class="muted">Anyone with the link sees your monitors live. No account needed.</p>
+        </div>
+        <a class="btn" href={"/status/\(userId)"}>Open it</a>
+    </section>
+</main>

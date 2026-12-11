@@ -1,0 +1,21 @@
+<main class="auth">
+    <a class="brand" href="/">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="14" cy="14" r="3"/><path d="M8 14a6 6 0 0 1 6-6"/><path d="M3 14A11 11 0 0 1 14 3"/><path d="M20 14a6 6 0 0 1-6 6"/><path d="M25 14a11 11 0 0 1-11 11"/></svg>
+        Vigie
+    </a>
+    <section class="card">
+        <div>
+            <h1>Log in</h1>
+            <p class="muted">Your monitors kept watching while you were away.</p>
+        </div>
+        <% if let error { %>
+        <p role="alert" class="error"><%= error %></p>
+        <% } %>
+        <.form action="/auth/login" method="post" class="form-stack">
+            <label>Email<input type="email" name="email" value="<%= email %>" autocomplete="email" required></label>
+            <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+            <.button primary>Log in</.button>
+        </.form>
+    </section>
+    <p class="muted center">No account yet? <a href="/auth/register">Create one</a></p>
+</main>

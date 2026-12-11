@@ -1,0 +1,69 @@
+import Roost
+import RoostTest
+import Testing
+@testable import Vigie
+
+@Test("A monitor mails its owner when its status changes, never on its first check")
+func statusChangeMails() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let mailer = TestDelivery()
+        let owner = try await makeUser("owner@vigie.test", in: repo)
+        let monitors = MonitorsContext(repo: repo, userId: owner.id)
+        let id = try await makeMonitor("site", for: owner, in: repo).id
+
+        try await CheckMonitorJob.record(42, for: monitors.get(id), repo: repo, mailer: mailer)
+        #expect(await mailer.sentEmails.isEmpty)
+
+        try await CheckMonitorJob.record(nil, for: monitors.get(id), repo: repo, mailer: mailer)
+        #expect(await mailer.sentEmails.map(\.subject) == ["site is down"])
+        #expect(await mailer.sentEmails.map(\.to) == ["owner@vigie.test"])
+
+        try await CheckMonitorJob.record(nil, for: monitors.get(id), repo: repo, mailer: mailer)
+        #expect(await mailer.sentEmails.count == 1)
+    }
+}
+
+@Test("A monitor going down opens an incident, and coming back up closes it")
+func incidents() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let owner = try await makeUser("owner@vigie.test", in: repo)
+        let monitors = MonitorsContext(repo: repo, userId: owner.id)
+        let id = try await makeMonitor("site", for: owner, in: repo).id
+        func incidents() async throws -> [Incident] {
+            try await repo.query(Incident.self).where { $0.monitorId == id }.orderBy(\.startedAt, .asc).all()
+        }
+
+        // Down from its very first check, and still down a minute later: one open incident.
+        try await CheckMonitorJob.record(nil, for: monitors.get(id), repo: repo, mailer: TestDelivery())
+        try await CheckMonitorJob.record(nil, for: monitors.get(id), repo: repo, mailer: TestDelivery())
+        #expect(try await incidents().map { $0.endedAt == nil } == [true])
+
+        // Back up: the incident closes. Down again: a second one opens.
+        try await CheckMonitorJob.record(42, for: monitors.get(id), repo: repo, mailer: TestDelivery())
+        try await CheckMonitorJob.record(42, for: monitors.get(id), repo: repo, mailer: TestDelivery())
+        try await CheckMonitorJob.record(nil, for: monitors.get(id), repo: repo, mailer: TestDelivery())
+        let both = try await incidents()
+        #expect(both.map { $0.endedAt == nil } == [false, true])
+        #expect(both.first.flatMap { $0.endedAt.map { $0 >= both[0].startedAt } } == true)
+    }
+}
+
+@Test("The nightly purge drops the checks older than a week")
+func pruneOldChecks() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let owner = try await makeUser("owner@vigie.test", in: repo)
+        let site = try await makeMonitor("site", for: owner, in: repo)
+        var old = Check()
+        old.monitorId = site.id
+        old.status = "up"
+        old.createdAt = .now.addingTimeInterval(-8 * 86_400)
+        _ = try await repo.insert(old)
+        try await CheckMonitorJob.record(42, for: site, repo: repo, mailer: TestDelivery())
+
+        try await PruneChecksJob.prune(repo)
+
+        let left = try await repo.query(Check.self).where { $0.monitorId == site.id }.all()
+        #expect(left.count == 1)
+        #expect(left.allSatisfy { $0.createdAt > .now.addingTimeInterval(-60) })
+    }
+}

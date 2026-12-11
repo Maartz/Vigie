@@ -1,0 +1,12 @@
+<main class="container narrow">
+    <div class="page-header">
+        <div>
+            <p class="crumbs"><a href="/monitors">Monitors</a></p>
+            <h1>New monitor</h1>
+        </div>
+    </div>
+
+    <section class="card">
+      <.monitor-form form={FormValues(values, errors: errors)} action="/monitors" method="post" submit="Add monitor" cancel="/monitors" />
+    </section>
+</main>

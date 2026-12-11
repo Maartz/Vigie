@@ -1,0 +1,35 @@
+# Fly.io. The image is built from ./Dockerfile on Fly's builders.
+# If the name "vigie" is taken, change `app` and ROOST_URL together.
+app = "vigie"
+primary_region = "cdg"
+
+[deploy]
+  # The image's ENTRYPOINT is the app, so this runs `/app/app migrate up`
+  # in a throwaway machine before each release; a failure stops the deploy.
+  release_command = "migrate up"
+
+[env]
+  # Required in production: absolute links in mails are built from it.
+  ROOST_URL = "https://vigie.fly.dev"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # An uptime monitor checks sites every minute from its own scheduler,
+  # so its single machine must never be stopped for lack of traffic.
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    # /health answers only when the database does.
+    method = "GET"
+    path = "/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "15s"
+
+[[vm]]
+  # Vigie uses about 55 MB once started (measured in the release image).
+  size = "shared-cpu-1x"
+  memory = "256mb"

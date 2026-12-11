@@ -1,0 +1,2 @@
+[env]
+ROOST_SMTP_URL = "smtp://localhost:1025?tls=none"

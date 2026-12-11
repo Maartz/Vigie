@@ -1,0 +1,28 @@
+<main class="container narrow">
+    <header class="status-head">
+        <span class="brand">
+            <svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="14" cy="14" r="3"/><path d="M8 14a6 6 0 0 1 6-6"/><path d="M3 14A11 11 0 0 1 14 3"/><path d="M20 14a6 6 0 0 1-6 6"/><path d="M25 14a11 11 0 0 1-11 11"/></svg>
+            Service status
+        </span>
+        <span class="live"><span class="dot"></span><span class="on">Live, updated every minute</span><span class="off">Connecting…</span></span>
+    </header>
+
+    <section class={heroClass}>
+        <p class="kicker">{kicker}</p>
+        <h1>{headline}</h1>
+        <p>{summary}</p>
+    </section>
+
+    <section class="status-list" :if={!monitors.isEmpty}>
+        <article :for={item in monitors} :key={item.monitor.id} id={"status-\(item.monitor.id)"} class="status-row">
+            <header>
+                <h2>{item.monitor.name}</h2>
+                <span class="status-state"><.status-pill status={item.monitor.lastStatus} small /><span class="muted">{detail(item)}</span></span>
+            </header>
+            <.uptime-bars checks={item.checks} limit={60} wide />
+            <div class="bars-legend"><span>1 hour ago</span><span class="mono">{item.uptimeText} uptime</span><span>now</span></div>
+        </article>
+    </section>
+
+    <footer class="footer">Watched by <a href="/">Vigie</a> · built with Roost</footer>
+</main>

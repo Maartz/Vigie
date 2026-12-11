@@ -1,0 +1,205 @@
+/* Vigie: the "night watch" look from the redesign mockups.
+   Dark by default; <body class="light"> gives the public status page its light look.
+   Not linked yet: the layout switches from Pico to this file in the redesign's first step. */
+
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+
+:root {
+    --bg: #0B1020;
+    --surface: #121831;
+    --surface-2: #161D35;
+    --line: #1F2740;
+    --line-strong: #2A3352;
+    --text: #E6E9F2;
+    --text-2: #C3CADD;
+    --muted: #8A93AD;
+    --accent: #6E8BFF;
+    --on-accent: #0B1020;
+    --link: #9DB4FF;
+    --up: #4ADE80;
+    --up-soft: rgba(74, 222, 128, .10);
+    --down: #FB923C;
+    --down-soft: rgba(251, 146, 60, .12);
+    --down-text: #FDBA74;
+    --radius: 12px;
+    --radius-sm: 8px;
+    --sans: Inter, system-ui, sans-serif;
+    --display: "Space Grotesk", var(--sans);
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.light {
+    --bg: #F6F7FB;
+    --surface: #FFFFFF;
+    --surface-2: #EDEFF5;
+    --line: #E3E6EF;
+    --line-strong: #D3D8E6;
+    --text: #141A2E;
+    --text-2: #2A3150;
+    --muted: #5B6383;
+    --accent: #3B5BDB;
+    --on-accent: #FFFFFF;
+    --link: #3B5BDB;
+    --up: #16A34A;
+    --up-text: #15803D;
+    --up-soft: rgba(22, 163, 74, .10);
+    --down: #EA580C;
+    --down-soft: #FFF4EC;
+    --down-text: #C2410C;
+}
+
+/* Base */
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--sans); }
+h1, h2, h3 { margin: 0; font-family: var(--display); letter-spacing: -0.02em; }
+h1 { font-size: 38px; font-weight: 600; line-height: 1.15; }
+h2 { font-size: 18px; font-weight: 600; }
+p { margin: 0; }
+a { color: var(--link); }
+code, .mono { font-family: var(--mono); }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.center { text-align: center; }
+.container { max-width: 1200px; margin: 0 auto; padding: 40px 24px 64px; display: flex; flex-direction: column; gap: 28px; }
+.container.narrow { max-width: 880px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Navigation */
+.nav { border-bottom: 1px solid var(--line); }
+.nav-inner { max-width: 1200px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 28px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font: 700 21px var(--display); }
+.brand svg { color: var(--accent); }
+.nav-links { display: flex; gap: 4px; }
+.nav-links a { padding: 10px 14px; border-radius: var(--radius-sm); color: var(--muted); text-decoration: none; font-weight: 500; }
+.nav-links a[aria-current="page"] { background: var(--surface-2); color: var(--text); }
+.nav-spacer { flex-grow: 1; }
+
+/* Page header */
+.page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.page-header p { margin-top: 6px; color: var(--muted); }
+.summary { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* Pills: the status shape differs too (round up, square down), not just its colour */
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-size: 14px; font-weight: 600; }
+.pill.small { padding: 4px 10px; font-size: 13px; gap: 6px; }
+.pill .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.pill.up { background: var(--up-soft); color: var(--up-text, var(--up)); }
+.pill.down { background: var(--down-soft); color: var(--down-text); }
+.pill.down .dot { border-radius: 2px; }
+
+/* Cards, alerts, flash */
+.card { padding: 20px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); }
+.card.flush { padding: 0; overflow-x: auto; }
+.alert { display: flex; align-items: center; gap: 16px; padding: 16px 20px; border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--down) 45%, transparent); background: var(--down-soft); }
+.alert strong { color: var(--down-text); margin-right: .35em; }
+.alert p { flex-grow: 1; color: var(--text-2); }
+.flashes { max-width: 1200px; margin: 0 auto; padding: 24px 24px 0; display: flex; flex-direction: column; gap: 8px; }
+.flashes:empty { display: none; }
+.nav form { margin: 0; }
+.flash { padding: 12px 16px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); }
+.flash.error { background: var(--down-soft); color: var(--down-text); }
+
+/* Forms */
+.form-row { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+/* Line the fields up on their inputs, so errors under one field push nothing else;
+   the button skips the height of a label (13px at line-height 1.5) and its gap */
+.form-row > .btn { margin-top: calc(13px * 1.5 + 6px); }
+.form-stack { display: flex; flex-direction: column; gap: 16px; }
+.form-stack .field { flex: none; }
+.actions-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.actions-row form { margin: 0; }
+/* Roost's <.input> renders <label> then <input> side by side: wrap each in a .field */
+.field { display: flex; flex-direction: column; gap: 6px; flex: 1 1 200px; min-width: 0; }
+.field.wide { flex: 2 1 320px; }
+label { font-size: 13px; font-weight: 500; color: var(--muted); }
+label:has(input) { display: flex; flex-direction: column; gap: 6px; }
+input[type="text"], input[type="url"], input[type="email"], input[type="password"] {
+    height: 44px; padding: 0 14px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong);
+    background: var(--bg); color: var(--text); font: 15px var(--sans);
+}
+input[type="url"] { font-family: var(--mono); }
+input:focus-visible, .btn:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input::placeholder { color: #6B7491; }
+.field-error, .error { margin: 0; color: var(--down-text); font-size: 13px; font-weight: 500; }
+
+/* Buttons */
+.btn { height: 44px; padding: 0 20px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: transparent; color: var(--text); font: 500 15px var(--sans); text-decoration: none; cursor: pointer; }
+.btn.primary { border: 0; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.danger { border-color: color-mix(in srgb, var(--down) 50%, transparent); color: var(--down-text); }
+.btn.danger:hover { background: var(--down-soft); }
+.btn.small { height: 40px; padding: 0 16px; font-size: 14px; }
+.btn.icon { width: 40px; height: 40px; padding: 0; border: 0; color: var(--muted); }
+.btn.icon:hover { background: var(--surface-2); color: var(--text); }
+.actions { display: inline-flex; gap: 2px; }
+.actions form { margin: 0; }
+
+/* Monitors table */
+.table { width: 100%; min-width: 900px; border-collapse: separate; border-spacing: 0; }
+.table thead th { padding: 12px 16px; border-bottom: 1px solid var(--line); text-align: left; font: 500 12px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.table td, .table tbody th { padding: 14px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; text-align: left; font-weight: 400; }
+.table tbody tr:last-child > * { border-bottom: 0; }
+.table .num { text-align: right; font-family: var(--mono); }
+.table thead th.num { font-family: var(--sans); }
+.monitor-name { display: flex; flex-direction: column; gap: 2px; }
+.monitor-name strong { color: var(--text); font-weight: 600; }
+.monitor-name span { font: 13px var(--mono); color: var(--muted); }
+
+/* The public status page's link, under the table */
+.share { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.share div { flex: 1 1 320px; display: flex; flex-direction: column; gap: 4px; }
+
+/* Uptime bars: one bar per check, newest on the right */
+.bars { display: flex; gap: 2px; max-width: 240px; }
+.bars span { flex: 1 1 0; min-width: 2px; height: 26px; border-radius: 2px; background: var(--up); }
+.bars span.down { background: var(--down); }
+.bars span.empty { background: var(--surface-2); }
+.bars.wide { max-width: none; }
+.bars.wide span { height: 32px; }
+.bars-legend { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+
+/* A monitor's page */
+.crumbs a { color: var(--muted); font-size: 14px; text-decoration: none; }
+.crumbs a::before { content: "← "; }
+.crumbs a:hover { color: var(--text); }
+.facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 20px; }
+.facts dt { font-size: 13px; color: var(--muted); }
+.facts dd { margin: 4px 0 0; font-size: 18px; font-weight: 600; }
+.badge-card { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+/* Incidents: newest first, an ongoing one in red */
+.incidents-card { display: flex; flex-direction: column; gap: 14px; }
+.incidents { margin: 0; padding: 0; list-style: none; }
+.incidents li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.incidents li:first-child { border-top: 0; padding-top: 0; }
+.incidents li:last-child { padding-bottom: 0; }
+.incidents .ongoing { color: var(--down-text); font-weight: 600; }
+.badge-card code { box-sizing: border-box; width: 100%; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--bg); font-size: 13px; overflow-wrap: anywhere; }
+
+/* Public status page */
+.status-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.status-head .brand { font-size: 19px; }
+/* The dot follows ESW's connection state: green only while the stream is open */
+.live { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 14px; }
+.live .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.live .on, [data-esw-state="connected"] .live .off { display: none; }
+[data-esw-state="connected"] .live .on { display: inline; }
+[data-esw-state="connected"] .live .dot { background: var(--up); }
+.status-state { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.status-hero { padding: 28px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
+.status-hero.down { border-color: #F6C6A3; background: var(--down-soft); }
+.status-hero .kicker { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--up-text, var(--up)); }
+.status-hero.down .kicker { color: #9A3412; }
+.status-hero h1 { font-size: 34px; }
+.status-hero p:last-child { color: var(--text-2); }
+.status-list { border-radius: 16px; border: 1px solid var(--line); background: var(--surface); }
+.status-row { padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; border-bottom: 1px solid var(--line); }
+.status-row:last-child { border-bottom: 0; }
+.status-row header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.status-row h2 { font: 600 16px var(--sans); letter-spacing: 0; }
+.footer { display: flex; justify-content: center; gap: 6px; color: var(--muted); font-size: 14px; }
+
+/* Auth pages */
+.auth { max-width: 420px; margin: 80px auto; padding: 0 24px; display: flex; flex-direction: column; gap: 24px; }
+.auth .card { padding: 28px; display: flex; flex-direction: column; gap: 20px; }
+.auth .brand { align-self: center; }
+.auth h1 { font-size: 28px; }
+.auth .card > div { display: flex; flex-direction: column; gap: 6px; }

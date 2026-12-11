@@ -1,0 +1,83 @@
+import Roost
+
+let vigiePubSub = PubSub.inMemory()
+
+@main
+struct Vigie: RoostApp {
+    /// Production's database is remote, so its connection must be encrypted: a DATABASE_URL
+    /// without sslmode would connect in clear, or be refused (FRICTIONS #27).
+    let database: Database? = Database.postgres(database: "vigie", tls: Roost.env == .prod ? .require : nil)
+
+    /// Sessions live in their sealed cookie, so they survive a restart (FRICTIONS #32).
+    /// Signing out still ends them: the session holds a token that logout deletes.
+    let sessionStore: (any SessionStore)? = CookieSessionStore()
+
+    /// Where logging in lands, unless `requireAuth()` kept the reader from another page.
+    let signedInPath = "/monitors"
+
+    var services: [any Service] {
+        [
+            // roost:services
+        ]
+    }
+
+    var pubSub: (any RoostPubSub)? {
+        vigiePubSub
+    }
+
+    var migrations: MigrationRegistry? {
+        MigrationRegistry {
+            SQLMigrations(bundle: .module, directory: "SQL")
+            CreateIncidents()
+            AddWebhookUrlToMonitors()
+            // roost:migrations
+        }
+    }
+
+    var jobs: (any RoostJobQueue)? {
+        JobQueue.postgres(CheckMonitorJob.self)
+    }
+
+    var scheduledJobs: [ScheduledJobEntry] {
+        [schedule(CheckAllMonitorsJob.self, parameters: .init(), cron: "* * * * *"),
+         schedule(PruneChecksJob.self, parameters: .init(), cron: "0 3 * * *")]
+    }
+
+    var layout: HTMLLayout? {
+        { conn, title, content in LayoutView(conn: conn, title: title, content: content).render() }
+    }
+
+    var plugs: [Plug] {
+        [requestId(), roost_requestLogger(), roost_staticFiles()] + browserPlugs() + [
+            fetchCurrentUser(),
+            // roost:plugs
+        ]
+    }
+
+    @RouteBuilder var routes: [Route] {
+        scope("/auth") { authRoutes() }
+        scope("/", through: [requireAuth()]) {
+            live("/monitors", MonitorsLive(), title: "Monitors")
+        }
+        live("/status/:id", StatusLive(), title: "Status")
+        resources("/monitors", MonitorController.self)
+        // roost:routes
+        GET("/", PageController.self, .home)
+        // For the host's health check: answers only when the database does.
+        GET("/health") { conn in
+            try await conn.repo().executeRawSQL("SELECT 1")
+            return conn.text("ok")
+        }
+
+        GET("/badge/:id") { conn in
+            guard let id = conn.params["id"].flatMap(UUID.init(uuidString:)) else {
+                throw NexusHTTPError(.notFound, message: "No badge here")
+            }
+
+            let history = try await MonitorsContext.badgeHistory(of: id, repo: conn.repo(), since: .now.addingTimeInterval(-86400))
+            return conn
+                .data(Data(BadgeView(history: history).render().utf8), contentType: "image/svg+xml")
+                .putRespHeader(.cacheControl, "public, max-age=60")
+        }
+    }
+}

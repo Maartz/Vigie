@@ -1,0 +1,12 @@
+<main class="container narrow">
+    <div class="page-header">
+        <div>
+            <p class="crumbs"><a href="/monitors/<%= monitor.id %>"><%= monitor.name %></a></p>
+            <h1>Edit monitor</h1>
+        </div>
+    </div>
+
+    <section class="card">
+        <.monitor-form form={FormValues(values, errors: errors)} action={"/monitors/\(monitor.id)"} method="put" submit="Save changes" cancel={"/monitors/\(monitor.id)"} />
+    </section>
+</main>

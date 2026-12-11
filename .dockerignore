@@ -1,0 +1,12 @@
+.build/
+.swiftpm/
+.git/
+*.xcodeproj
+DerivedData/
+# Not part of the image, and an edit to one would invalidate the COPY layer.
+.claude/
+*.env
+FRICTIONS.md
+Dockerfile
+.dockerignore
+fly.toml

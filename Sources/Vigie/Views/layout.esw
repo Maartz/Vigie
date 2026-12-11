@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><%= title %> — Vigie</title>
+    <link rel="stylesheet" href="/css/vigie.css">
+</head>
+<body class="<%= theme %>">
+    <% if let user { %>
+    <header class="nav">
+        <div class="nav-inner">
+            <a class="brand" href="/monitors">
+                <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="14" cy="14" r="3"/><path d="M8 14a6 6 0 0 1 6-6"/><path d="M3 14A11 11 0 0 1 14 3"/><path d="M20 14a6 6 0 0 1-6 6"/><path d="M25 14a11 11 0 0 1-11 11"/></svg>
+                Vigie
+            </a>
+            <nav class="nav-links">
+                <a href="/monitors" aria-current="<%= current("/monitors") %>">Monitors</a>
+                <a href="/status/<%= user.id %>" aria-current="<%= current("/status") %>">Status page</a>
+            </nav>
+            <span class="nav-spacer"></span>
+            <span class="muted"><%= user.email %></span>
+            <.form action="/auth/logout" method="delete">
+                <button class="btn small" type="submit">Log out</button>
+            </.form>
+        </div>
+    </header>
+    <% } %>
+    <% if conn.flash.info != nil || conn.flash.error != nil { %>
+    <div class="flashes">
+        <% if let message = conn.flash.info { %><p class="flash" role="status"><%= message %></p><% } %>
+        <% if let message = conn.flash.error { %><p class="flash error" role="alert"><%= message %></p><% } %>
+    </div>
+    <% } %>
+    <%== content %>
+</body>
+</html>
