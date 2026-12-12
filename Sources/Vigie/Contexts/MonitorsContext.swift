@@ -13,7 +13,7 @@ struct MonitorsContext: ResourceContext {
         guard let userId = conn.authenticatedUserID.flatMap(UUID.init(uuidString:)) else {
             throw NexusHTTPError(.unauthorized, message: "Sign in first")
         }
-        try self.init(repo: conn.repo(), userId: userId)
+        self.init(repo: conn.repo(), userId: userId)
     }
 
     func list() async throws -> [Monitor] {
@@ -44,6 +44,13 @@ struct MonitorsContext: ResourceContext {
             .all()
     }
 
+    static func ping(token: String, repo: any Repo, mailer: any MailDelivery, jobs: any RoostJobQueue) async throws -> Monitor? {
+        let monitor = try await repo.query(Monitor.self).where { $0.pingToken == token }.all().first
+        guard let monitor else { return nil }
+        try await CheckMonitorJob.record("up", for: monitor, repo: repo, mailer: mailer, jobs: jobs)
+        return monitor
+    }
+
     func checks(of monitor: Monitor, since date: Date) async throws -> [Check] {
         try await monitors.repo.query(Check.self)
             .where { $0.monitorId == monitor.id && $0.createdAt >= date }
@@ -71,7 +78,7 @@ extension Monitor {
             .required(\.name),
             .required(\.url),
             .custom(\.url) { url in
-                url.isEmpty || ["http", "https"].contains(URLComponents(string: url)?.scheme ?? "") ? nil : "Enter an http:// or https:// URL"
+                ["http", "https"].contains(URLComponents(string: url)?.scheme ?? "") ? nil : "Enter an http:// or https:// URL"
             },
             .custom(\.webhookUrl) { url in
                 guard let url else { return nil }

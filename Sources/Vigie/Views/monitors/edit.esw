@@ -7,6 +7,6 @@
     </div>
 
     <section class="card">
-        <.monitor-form form={FormValues(values, errors: errors)} action={"/monitors/\(monitor.id)"} method="put" submit="Save changes" cancel={"/monitors/\(monitor.id)"} />
+        <.monitor-form form={form} action={"/monitors/\(monitor.id)"} method="put" submit="Save changes" cancel={"/monitors/\(monitor.id)"} />
     </section>
 </main>

@@ -30,6 +30,7 @@ struct Vigie: RoostApp {
             SQLMigrations(bundle: .module, directory: "SQL")
             CreateIncidents()
             AddWebhookUrlToMonitors()
+            AddHeartbeatToMonitors()
             // roost:migrations
         }
     }
@@ -68,7 +69,16 @@ struct Vigie: RoostApp {
             try await conn.repo().executeRawSQL("SELECT 1")
             return conn.text("ok")
         }
-
+        GET("/ping/:token") { conn in
+            let token = conn.params["token"] ?? ""
+            guard try await MonitorsContext.ping(
+                token: token,
+                repo: conn.repo(),
+                mailer: conn.mailer,
+                jobs: conn.jobs
+            ) != nil else { throw NexusHTTPError(.notFound, message: "No heartbeat here") }
+            return conn.text("ok")
+        }
         GET("/badge/:id") { conn in
             guard let id = conn.params["id"].flatMap(UUID.init(uuidString:)) else {
                 throw NexusHTTPError(.notFound, message: "No badge here")

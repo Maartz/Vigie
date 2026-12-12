@@ -14,4 +14,29 @@ struct Monitor {
     @Column var lastCheckedAt: Date?
 
     @Column var webhookUrl: String?
+
+    @Column var kind: String // http or heartbeat
+    @Column var periodMinutes: Int?
+    @Column var pingToken: String?
+}
+
+extension Monitor {
+    var isHeartbeat: Bool {
+        kind == "heartbeat"
+    }
+
+    var deadline: Date? {
+        guard isHeartbeat, let periodMinutes else { return nil }
+        let period = Double(periodMinutes) * 60
+        return (lastCheckedAt ?? createdAt).addingTimeInterval(period + max(period / 10, 60))
+    }
+
+    func missedPing(at now: Date) -> Bool {
+        guard lastStatus != "down", let deadline else { return false }
+        return now > deadline
+    }
+
+    var target: String {
+        isHeartbeat ? "a ping every \(periodMinutes ?? 0) min" : url
+    }
 }

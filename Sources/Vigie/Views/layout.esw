@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><%= title %> — Vigie</title>
     <link rel="stylesheet" href="/css/vigie.css">
+    <script defer type="module" src="/js/hooks.js"></script>
 </head>
 <body class="<%= theme %>">
     <% if let user { %>

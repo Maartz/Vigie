@@ -9,6 +9,10 @@ struct MonitorLive: LivePage {
         var page: MonitorShowView
     }
 
+    func title(_ state: State) -> String? {
+        state.page.monitor.name
+    }
+
     func topics(_ conn: Connection, context _: LiveContext) throws -> [String] {
         try [MonitorEvent.topic(Self.currentUserID(conn))]
     }

@@ -8,8 +8,13 @@ struct CheckAllMonitorsJob: RoostJob {
     struct Parameters: Codable, Sendable {}
 
     func execute(parameters _: Parameters, context: JobContext) async throws {
-        for monitor in try await context.repo().query(Monitor.self).all() {
-            try await context.queue.push(CheckMonitorJob.self, parameters: .init(monitorID: monitor.id))
+        let repo = context.repo()
+        for monitor in try await repo.query(Monitor.self).all() {
+            if !monitor.isHeartbeat {
+                try await context.queue.push(CheckMonitorJob.self, parameters: .init(monitorID: monitor.id))
+            } else if monitor.missedPing(at: .now) {
+                try await CheckMonitorJob.record("down", for: monitor, repo: repo, mailer: context.mailer, jobs: context.queue)
+            }
         }
     }
 }
@@ -27,13 +32,21 @@ struct CheckMonitorJob: RoostJob {
         let repo = context.repo()
         guard let monitor = try await repo.get(Monitor.self, id: parameters.monitorID) else { return }
 
-        try await Self.record(await Self.ping(monitor.url), for: monitor, repo: repo, mailer: context.mailer, jobs: context.queue)
+        let latency = await Self.ping(monitor.url)
+
+        try await Self.record(
+            latency == nil ? "down" : "up",
+            latency: latency,
+            for: monitor,
+            repo: repo,
+            mailer: context.mailer,
+            jobs: context.queue
+        )
     }
 
     static func record(
-        _ latency: Int?, for monitor: Monitor, repo: any Repo, mailer: any MailDelivery = Mailer.delivery, jobs: (any RoostJobQueue)? = nil
+        _ status: String, latency: Int? = nil, for monitor: Monitor, repo: any Repo, mailer: any MailDelivery = Mailer.delivery, jobs: (any RoostJobQueue)? = nil
     ) async throws {
-        let status = latency == nil ? "down" : "up"
         _ = try await repo.update(Monitor.self, id: monitor.id, Changes<Monitor>()
             .setting(\.lastStatus, to: status)
             .setting(\.lastLatencyMs, to: latency)
@@ -53,11 +66,14 @@ struct CheckMonitorJob: RoostJob {
               let user = try await repo.get(User.self, id: monitor.userId) else { return }
 
         if let webhook = monitor.webhookUrl {
-            try await jobs?.push(SendWebhookJob.self, parameters: .init(url: webhook, text: "\(monitor.name) is \(status): \(monitor.url)"))
+            try await jobs?.push(SendWebhookJob.self, parameters: .init(url: webhook, text: "\(monitor.name) is \(status): \(monitor.target)"))
         }
 
         try await mailer.deliver(Email(
-            to: user.email, from: "Vigie <alerts@vigie.local>", subject: "\(monitor.name) is \(status)", body: "\(monitor.url) went from \(previous) to \(status).\n\n\(Roost.url("/monitors"))"
+            to: user.email,
+            from: "Vigie <alerts@vigie.local>",
+            subject: "\(monitor.name) is \(status)",
+            body: "\(monitor.name) (\(monitor.target)) went from \(previous) to \(status).\n\n\(Roost.url("/monitors"))"
         ))
     }
 
