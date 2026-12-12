@@ -1,6 +1,6 @@
 import Roost
 
-@ESWTemplate("show.esw")
+@ESWTemplate("show.live.hesw")
 struct MonitorShowView {
     let monitor: Monitor
     let incidents: [Incident]

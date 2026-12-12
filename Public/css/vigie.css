@@ -216,5 +216,13 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--down); }
 /* Latency chart */
 .card-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .card-header h2 { margin: 0; }
-.latency-chart { display: block; width: 100%; height: 120px; border-bottom: 1px solid var(--line); background: repeating-linear-gradient(to bottom, transparent 0 29px, color-mix(in srgb, var(--line) 60%, transparent) 29px 30px); }
+.latency-chart { position: relative; }
+/* svg.latency-chart: the chart before the tooltip step; remove once it's done. */
+.latency-chart svg, svg.latency-chart { display: block; width: 100%; height: 120px; border-bottom: 1px solid var(--line); background: repeating-linear-gradient(to bottom, transparent 0 29px, color-mix(in srgb, var(--line) 60%, transparent) 29px 30px); }
 .latency-chart polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+
+/* The tooltip that hooks.js draws over the chart, at the point nearest the pointer. */
+.chart-tips { position: absolute; inset: 0; pointer-events: none; }
+.chart-tips[hidden] { display: none; }
+.chart-dot { position: absolute; left: var(--x); top: var(--y); width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--surface); }
+.chart-tip { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, calc(-100% - 10px)); padding: 4px 8px; border-radius: var(--radius-sm); background: var(--text); color: var(--surface); font: 500 12px var(--mono); white-space: nowrap; }

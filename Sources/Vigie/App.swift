@@ -57,11 +57,11 @@ struct Vigie: RoostApp {
     @RouteBuilder var routes: [Route] {
         scope("/auth") { authRoutes() }
         scope("/", through: [requireAuth()]) {
+            resources("/monitors", MonitorController.self)
             live("/monitors", MonitorsLive(), title: "Monitors")
+            live("/monitors/:id", MonitorLive(), title: "Monitor")
         }
         live("/status/:id", StatusLive(), title: "Status")
-        resources("/monitors", MonitorController.self)
-        // roost:routes
         GET("/", PageController.self, .home)
         // For the host's health check: answers only when the database does.
         GET("/health") { conn in

@@ -1,0 +1,50 @@
+<main class="container narrow">
+    <div class="page-header">
+        <div>
+            <p class="crumbs"><a href="/monitors">Monitors</a></p>
+            <h1>{monitor.name}</h1>
+            <p class="mono">{monitor.url}</p>
+        </div>
+        <.status-pill status={monitor.lastStatus} />
+    </div>
+
+    <section class="card">
+        <dl class="facts">
+            <div><dt>Last check</dt><dd>{lastChecked}</dd></div>
+            <div><dt>Latency</dt><dd class="mono">{latency}</dd></div>
+            <div><dt>Watching since</dt><dd>{watchingSince}</dd></div>
+        </dl>
+    </section>
+
+    <section class="card latency-card">
+        <div class="card-header">
+            <h2>Latency, last 24 h</h2>
+            <span class="muted mono">{latencySummary}</span>
+        </div>
+        <.latency-chart checks={checks} since={since} />
+    </section>
+
+    <section class="card incidents-card">
+        <h2>Incidents</h2>
+        <p class="muted" :if={incidents.isEmpty}>No outage since you started watching.</p>
+        <ul class="incidents" :if={!incidents.isEmpty}>
+            <li :for={incident in incidents} :key={incident.id}>
+                <span>{started(incident)}</span>
+                <span class={incident.endedAt == nil ? "mono ongoing" : "mono"}>{lasted(incident)}</span>
+            </li>
+        </ul>
+    </section>
+
+    <section class="card badge-card">
+        <h2>Put a badge in your README</h2>
+        <img src={badgePath} alt={"\(monitor.name) status badge"}>
+        <code>{badgeMarkdown}</code>
+    </section>
+
+    <div class="actions-row">
+        <a class="btn" href={"/monitors/\(monitor.id)/edit"}>Edit</a>
+        <.form action={"/monitors/\(monitor.id)"} method="delete" id="delete-monitor">
+            <button class="btn danger" type="submit">Delete monitor</button>
+        </.form>
+    </div>
+</main>
