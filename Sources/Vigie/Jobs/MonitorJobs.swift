@@ -47,34 +47,39 @@ struct CheckMonitorJob: RoostJob {
     static func record(
         _ status: String, latency: Int? = nil, for monitor: Monitor, repo: any Repo, mailer: any MailDelivery = Mailer.delivery, jobs: (any RoostJobQueue)? = nil
     ) async throws {
-        _ = try await repo.update(Monitor.self, id: monitor.id, Changes<Monitor>()
-            .setting(\.lastStatus, to: status)
-            .setting(\.lastLatencyMs, to: latency)
-            .setting(\.lastCheckedAt, to: Date()))
+        let id = monitor.id
+        try await repo.transaction { tx in
+            let current = try await tx.query(Monitor.self).where { $0.id == id }.lock(.update).firstOrFail()
+            _ = try await tx.update(Monitor.self, id: id, Changes<Monitor>()
+                .setting(\.lastStatus, to: status)
+                .setting(\.lastLatencyMs, to: latency)
+                .setting(\.lastCheckedAt, to: Date()))
 
-        var check = Check()
-        check.monitorId = monitor.id
-        check.status = status
-        check.latencyMs = latency ?? nil
+            var check = Check()
+            check.monitorId = id
+            check.status = status
+            check.latencyMs = latency
+            _ = try await tx.insert(check)
+            try await MonitorsContext.trackIncident(of: current, status: status, repo: tx)
 
-        _ = try await repo.insert(check)
-        try await MonitorsContext.trackIncident(of: monitor, status: status, repo: repo)
-        await vigiePubSub.broadcast(MonitorEvent.checked, to: MonitorEvent.topic(monitor.userId))
+            guard let previous = current.lastStatus, previous != status,
+                  let owner = try await tx.get(User.self, id: current.userId) else { return }
+            var alert = MonitorAlert()
+            alert.monitorId = id
+            alert.destination = owner.email
+            alert.subject = "\(current.name) is \(status)"
+            alert.body = try "\(current.name) (\(current.target)) went from \(previous) to \(status).\n\n\(Roost.url("/monitors"))"
+            _ = try await tx.insert(alert)
 
-        guard status != monitor.lastStatus,
-              let previous = monitor.lastStatus,
-              let user = try await repo.get(User.self, id: monitor.userId) else { return }
-
-        if let webhook = monitor.webhookUrl {
-            try await jobs?.push(SendWebhookJob.self, parameters: .init(url: webhook, text: "\(monitor.name) is \(status): \(monitor.target)"))
+            if let webhook = current.webhookUrl, jobs != nil {
+                alert.destination = webhook
+                alert.subject = nil
+                alert.body = "\(current.name) is \(status): \(current.target)"
+                _ = try await tx.insert(alert)
+            }
         }
-
-        try await mailer.deliver(Email(
-            to: user.email,
-            from: "Vigie <alerts@vigie.local>",
-            subject: "\(monitor.name) is \(status)",
-            body: "\(monitor.name) (\(monitor.target)) went from \(previous) to \(status).\n\n\(Roost.url("/monitors"))"
-        ))
+        await vigiePubSub.broadcast(MonitorEvent.checked, to: MonitorEvent.topic(monitor.userId))
+        try await MonitorAlert.deliverPending(for: id, repo: repo, mailer: mailer, jobs: jobs)
     }
 
     static func ping(_ url: String) async -> Int? {

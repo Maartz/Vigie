@@ -31,6 +31,7 @@ struct Vigie: RoostApp {
             CreateIncidents()
             AddWebhookUrlToMonitors()
             AddHeartbeatToMonitors()
+            CreateMonitorAlerts()
             // roost:migrations
         }
     }
@@ -41,6 +42,7 @@ struct Vigie: RoostApp {
 
     var scheduledJobs: [ScheduledJobEntry] {
         [schedule(CheckAllMonitorsJob.self, parameters: .init(), cron: "* * * * *"),
+         schedule(RetryMonitorAlertsJob.self, parameters: .init(), cron: "* * * * *"),
          schedule(PruneChecksJob.self, parameters: .init(), cron: "0 3 * * *")]
     }
 
