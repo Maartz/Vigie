@@ -5,12 +5,12 @@ import Testing
 
 @Test("A monitor needs a name and an http(s) URL")
 func monitorValidation() async throws {
-    _ = try await Monitor.validate(FormValues(["name": "Site", "url": "https://example.com"]).decode(Monitor.editable))
-    let invalid = try FormValues(["name": "Site", "url": "example.com"]).decode(Monitor.editable)
+    _ = try await Monitor.validate(FormValues(["name": "Site", "kind": "http", "url": "https://example.com"]).decode(Monitor.editable))
+    let invalid = try FormValues(["name": "Site", "kind": "http", "url": "example.com"]).decode(Monitor.editable)
     await #expect(throws: ValidationErrors.self) { try await Monitor.validate(invalid) }
 
     // A blank URL gets one message, not "can't be blank" and the format's on top.
-    let blank = try FormValues(["name": "Site", "url": ""]).decode(Monitor.editable)
+    let blank = try FormValues(["name": "Site", "kind": "http", "url": ""]).decode(Monitor.editable)
     let errors = await #expect(throws: ValidationErrors.self) { try await Monitor.validate(blank) }
     #expect(errors?["url"] == ["can't be blank"])
 }
@@ -18,7 +18,7 @@ func monitorValidation() async throws {
 @Test("A webhook is optional, over https, or over http to this machine outside prod")
 func webhookValidation() async throws {
     func monitor(webhook: String) throws -> Changes<Monitor> {
-        try FormValues(["name": "Site", "url": "https://example.com", "webhookUrl": webhook]).decode(Monitor.editable)
+        try FormValues(["name": "Site", "kind": "http", "url": "https://example.com", "webhookUrl": webhook]).decode(Monitor.editable)
     }
     _ = try await Monitor.validate(monitor(webhook: ""))
     _ = try await Monitor.validate(monitor(webhook: "https://hooks.slack.com/services/T0/B0/x"))
@@ -66,9 +66,9 @@ func monitorHistory() async throws {
         let ada = try await makeUser("ada@vigie.test", in: repo)
         let bob = try await makeUser("bob@vigie.test", in: repo)
         let site = try await makeMonitor("site", for: ada, in: repo)
-        try await CheckMonitorJob.record(42, for: site, repo: repo, mailer: TestDelivery())
-        try await CheckMonitorJob.record(nil, for: site, repo: repo, mailer: TestDelivery())
-        try await CheckMonitorJob.record(7, for: makeMonitor("other", for: bob, in: repo), repo: repo, mailer: TestDelivery())
+        try await CheckMonitorJob.record("up", latency: 42, for: site, repo: repo, mailer: TestDelivery())
+        try await CheckMonitorJob.record("down", for: site, repo: repo, mailer: TestDelivery())
+        try await CheckMonitorJob.record("up", latency: 7, for: makeMonitor("other", for: bob, in: repo), repo: repo, mailer: TestDelivery())
 
         let history = try await MonitorsContext(repo: repo, userId: ada.id).history(since: .now.addingTimeInterval(-60))
         #expect(history.map(\.monitor.id) == [site.id])

@@ -12,7 +12,7 @@ func makeUser(_ email: String, in repo: any Repo) async throws -> User {
 
 /// Creates the monitor the way the app does: through the owner's context.
 func makeMonitor(_ name: String, for owner: User, in repo: any Repo) async throws -> Monitor {
-    let changes = try FormValues(["name": name, "url": "http://127.0.0.1:9"]).decode(Monitor.editable)
+    let changes = try FormValues(["name": name, "kind": "http", "url": "http://127.0.0.1:9"]).decode(Monitor.editable)
     return try await MonitorsContext(repo: repo, userId: owner.id).create(changes)
 }
 

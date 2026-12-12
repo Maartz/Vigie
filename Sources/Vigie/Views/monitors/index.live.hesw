@@ -20,7 +20,9 @@
     <.card>
         <.form action="/monitors" method="post" id="new-monitor" class="form-row" attributes={["esw-submit": "save", "esw-change": "validate", "esw-debounce": "300"]}>
             <div class="field"><.input field={form[\Monitor.name]} label="Name" placeholder="Marketing site" /></div>
-            <div class="field wide"><.input field={form[\Monitor.url]} label="URL" type="url" placeholder="https://example.com" /></div>
+            <div class="field"><.select field={form[\Monitor.kind]} label="Type" options={MonitorForm.kinds} selected="http" /></div>
+            <div class="field wide http-only"><.input field={form[\Monitor.url]} label="URL" type="url" placeholder="https://example.com" /></div>
+            <div class="field wide heartbeat-only"><.select field={form[\Monitor.periodMinutes]} label="Expect a ping" options={MonitorForm.periods} selected="60" /></div>
             <.button primary>Add monitor</.button>
         </.form>
     </.card>
@@ -41,7 +43,7 @@
                 <tr :for={item in monitors} :key={item.monitor.id} id={"monitor-\(item.monitor.id)"}>
                     <td><.status-pill status={item.monitor.lastStatus} small /></td>
                     <th scope="row">
-                        <div class="monitor-name"><strong>{item.monitor.name}</strong><span>{item.monitor.url}</span></div>
+                        <div class="monitor-name"><strong>{item.monitor.name}</strong><span>{item.monitor.target}</span></div>
                     </th>
                     <td><.uptime-bars checks={item.checks} /></td>
                     <td class="num">{item.uptimeText}</td>

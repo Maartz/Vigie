@@ -36,6 +36,10 @@ extension Monitor {
         return now > deadline
     }
 
+    static func newPingToken() -> String {
+        (0 ..< 16).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max)) }.joined()
+    }
+
     var target: String {
         isHeartbeat ? "a ping every \(periodMinutes ?? 0) min" : url
     }

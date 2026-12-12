@@ -3,7 +3,7 @@
         <div>
             <p class="crumbs"><a href="/monitors">Monitors</a></p>
             <h1>{monitor.name}</h1>
-            <p class="mono">{monitor.url}</p>
+            <p class="mono">{monitor.target}</p>
         </div>
         <.status-pill status={monitor.lastStatus} />
     </div>
@@ -11,12 +11,19 @@
     <section class="card">
         <dl class="facts">
             <div><dt>Last check</dt><dd>{lastChecked}</dd></div>
-            <div><dt>Latency</dt><dd class="mono">{latency}</dd></div>
+            <div :if={!monitor.isHeartbeat}><dt>Latency</dt><dd class="mono">{latency}</dd></div>
+            <div :if={monitor.isHeartbeat}><dt>Down after</dt><dd>{lateAfter} of silence</dd></div>
             <div><dt>Watching since</dt><dd>{watchingSince}</dd></div>
         </dl>
     </section>
 
-    <section class="card latency-card">
+    <section class="card ping-card" :if={monitor.isHeartbeat}>
+        <h2>Ping it from your cron job</h2>
+        <p class="muted">Add this at the end of the job. After {lateAfter} without a ping, Vigie marks it down and alerts you.</p>
+        <code>{pingCommand}</code>
+    </section>
+
+    <section class="card latency-card" :if={!monitor.isHeartbeat}>
         <div class="card-header">
             <h2>Latency, last 24 h</h2>
             <span class="muted mono">{latencySummary}</span>

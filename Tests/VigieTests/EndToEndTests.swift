@@ -44,13 +44,13 @@ private func journey(_ app: TestApp<Vigie>, repo: any Repo, ada adaEmail: String
     let new = try await ada.get("/monitors/new")
     let token = try csrf(new)
     let created = try await ada.post("/monitors", form: [
-        "name": "Local site", "url": "http://127.0.0.1:9", "webhookUrl": "https://127.0.0.1:9/hook",
+        "name": "Local site", "kind": "http", "url": "http://127.0.0.1:9", "webhookUrl": "https://127.0.0.1:9/hook",
         "_csrf_token": token,
     ])
     let location = try #require(created.header("Location"))
     #expect(location.hasPrefix("/monitors/"))
     let show = try await ada.get(location)
-    #expect(show.text.contains("Local site"))
+    #expect(show.text.contains("<title>Local site — Vigie</title>"))
     #expect(try await app.unroutedLinks(in: show) == [])
 
     // The edit page shares the new page's form; a blank URL comes back with its error.
@@ -59,7 +59,7 @@ private func journey(_ app: TestApp<Vigie>, repo: any Repo, ada adaEmail: String
     #expect(edit.text.contains(#"value="https://127.0.0.1:9/hook""#))
     #expect(try await app.unroutedLinks(in: edit) == [])
     let invalid = try await ada.post(location, form: [
-        "_method": "PUT", "name": "Local site", "url": "", "_csrf_token": csrf(edit),
+        "_method": "PUT", "name": "Local site", "kind": "http", "url": "", "_csrf_token": csrf(edit),
     ])
     #expect(invalid.status.code == 422)
     #expect(invalid.text.contains("be blank"))
@@ -78,13 +78,14 @@ private func journey(_ app: TestApp<Vigie>, repo: any Repo, ada adaEmail: String
     #expect(await app.mailbox.sentEmails.map(\.to) == [adaEmail])
     // The webhook goes out too. Nothing answers on port 9, so the job retries, then gives up.
     #expect(app.jobs.discarded(SendWebhookJob.self).map(\.parameters.url) == ["https://127.0.0.1:9/hook"])
-    #expect(app.jobs.failedAttempts(SendWebhookJob.self) == 5)
+    #expect(app.jobs.failedAttempts(SendWebhookJob.self) == SendWebhookJob.retryStrategy.maxAttempts)
     #expect(try await repo.query(Check.self).where { $0.monitorId == id }.all().map(\.status) == ["down", "down"])
 
-    // The monitor's page lists the outage, still going on, and its chart has no latency to draw.
+    // The monitor's page lists the outage, still going on, and gives its chart both down
+    // checks, with no latency: Chart.js breaks the line there.
     let page = try await ada.get(location).text
     #expect(page.contains("Ongoing"))
-    #expect(page.contains(#"<svg class="latency-chart""#))
+    #expect(page.contains(/esw-hook="LatencyChart" data-points="\[\[\d+,null\],\[\d+,null\]\]" data-since="\d+"/))
     #expect(page.contains("No answer yet"))
 
     // Anyone can read the public page, no account needed.

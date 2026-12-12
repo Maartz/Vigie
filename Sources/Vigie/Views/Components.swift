@@ -102,3 +102,22 @@ extension Date {
     }
 }
 
+
+/// A labeled select, rendered the way Roost's `<.input>` renders a field: Roost has no
+/// select (FRICTIONS #48). `selected` picks the option while the field is still empty.
+struct Select: ESWComponent {
+    static func render(field: FormInput, label: String, options: [(value: String, label: String)], selected: String = "") -> ESWLiveRender {
+        let current = field.value.isEmpty ? selected : field.value
+        let errors = field.errors
+        let errorsId = "\(field.name)-errors"
+        return #live("""
+        <label for={field.name}>{label}</label>
+        <select id={field.name} name={field.name} aria-invalid={!errors.isEmpty}>
+            <option :for={option in options} :key={option.value} value={option.value} selected={option.value == current}>{option.label}</option>
+        </select>
+        <div :if={!errors.isEmpty} id={errorsId} class="field-errors" role="alert">
+            <p :for={error in errors} :key={error} class="field-error">{error}</p>
+        </div>
+        """)
+    }
+}

@@ -33,6 +33,18 @@ struct MonitorShowView {
         return "Median \(latencies[latencies.count / 2]) ms, peak \(peak) ms"
     }
 
+    /// The line a heartbeat's cron job runs once it's done.
+    var pingCommand: String {
+        let path = "/ping/\(monitor.pingToken ?? "")"
+        return "curl -fsS --retry 3 \((try? Roost.url(path)) ?? path)"
+    }
+
+    /// How long a heartbeat can stay silent before it's down, such as "1 h 6 min".
+    var lateAfter: String {
+        guard let deadline = monitor.deadline else { return "—" }
+        return (monitor.lastCheckedAt ?? monitor.createdAt).elapsed(until: deadline)
+    }
+
     func started(_ incident: Incident) -> String {
         incident.startedAt.formatted(date: .abbreviated, time: .shortened)
     }

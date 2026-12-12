@@ -25,7 +25,7 @@ struct MonitorsContext: ResourceContext {
     }
 
     func create(_ changes: Changes<Monitor>) async throws -> Monitor {
-        try await monitors.insert(Monitor.validate(changes))
+        try await monitors.insert(Monitor.validate(changes.setting(\.pingToken, to: Monitor.newPingToken())))
     }
 
     func update(_ id: UUID, with changes: Changes<Monitor>) async throws -> Monitor {
@@ -46,7 +46,7 @@ struct MonitorsContext: ResourceContext {
 
     static func ping(token: String, repo: any Repo, mailer: any MailDelivery, jobs: any RoostJobQueue) async throws -> Monitor? {
         let monitor = try await repo.query(Monitor.self).where { $0.pingToken == token }.all().first
-        guard let monitor else { return nil }
+        guard let monitor, monitor.isHeartbeat else { return nil }
         try await CheckMonitorJob.record("up", for: monitor, repo: repo, mailer: mailer, jobs: jobs)
         return monitor
     }
@@ -71,23 +71,30 @@ struct MonitorsContext: ResourceContext {
 }
 
 extension Monitor {
-    static let editable = Permitted<Monitor>(\.name, \.url, \.webhookUrl)
+    static let editable = Permitted<Monitor>(\.name, \.url, \.webhookUrl, \.kind, \.periodMinutes)
+
+    static let periods = [1, 5, 15, 30, 60, 360, 720, 1440]
+    static let kind = ["http", "heartbeat"]
 
     static func validate(_ changes: Changes<Monitor>) async throws -> Changes<Monitor> {
-        try await changes.trimmingWhitespace().validated(using: [
-            .required(\.name),
-            .required(\.url),
-            .custom(\.url) { url in
+        let target: [ValidatorRule<Changes<Monitor>>] = changes[\.kind] == "heartbeat"
+            ? [.requiredValue(\.periodMinutes), .inclusion(\.periodMinutes, in: periods)]
+            : [.required(\.url), .custom(\.url) { url in
                 ["http", "https"].contains(URLComponents(string: url)?.scheme ?? "") ? nil : "Enter an http:// or https:// URL"
-            },
-            .custom(\.webhookUrl) { url in
-                guard let url else { return nil }
-                let parts = URLComponents(string: url)
-                // local shenanigans
-                let local = Roost.env != .prod && parts?.scheme == "http" && ["127.0.0.1", "localhost"].contains(parts?.host ?? "")
-                return parts?.scheme == "https" || local ? nil : "Enter an https:// URL"
-            },
-        ])
+            }]
+        return try await changes.trimmingWhitespace().validated(using: [
+            .required(\.name),
+            .inclusion(\.kind, in: kind),
+        ]
+            + target + [
+                .custom(\.webhookUrl) { url in
+                    guard let url else { return nil }
+                    let parts = URLComponents(string: url)
+                    // local shenanigans
+                    let local = Roost.env != .prod && parts?.scheme == "http" && ["127.0.0.1", "localhost"].contains(parts?.host ?? "")
+                    return parts?.scheme == "https" || local ? nil : "Enter an https:// URL"
+                },
+            ])
     }
 }
 
