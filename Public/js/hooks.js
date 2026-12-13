@@ -1,4 +1,5 @@
 import Chart from "https://cdn.jsdelivr.net/npm/chart.js@4.5.0/auto/+esm";
+import { registerHooks } from "/_live/assets/esw-live.js";
 
 const time = (ms, options) => new Date(ms).toLocaleTimeString([], options);
 
@@ -40,9 +41,5 @@ const LatencyChart = {
   },
 };
 
-const client = document.querySelector('script[src$="/_live/assets/esw-live.js"]');
-if (client) {
-  const { registerHooks } = await import(client.src);
-  registerHooks({ LatencyChart });
-}
+registerHooks({ LatencyChart });
 
