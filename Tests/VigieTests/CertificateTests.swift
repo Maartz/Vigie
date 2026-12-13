@@ -109,7 +109,7 @@ private func wholeSecondsNow() -> Date {
 }
 
 private func createMonitor(_ fields: [String: String], for owner: User, in repo: any Repo) async throws -> Monitor {
-    try await MonitorsContext(repo: repo, userId: owner.id).create(FormValues(fields).decode(Monitor.editable))
+    try await MonitorsContext(repo: repo, organizationId: organization(of: owner, in: repo)).create(FormValues(fields).decode(Monitor.editable))
 }
 
 @Test("Each https monitor's certificate is read once a day; http checks and heartbeats have none")
@@ -124,7 +124,7 @@ func certificatesDue() async throws {
 
         #expect(try await certificates.due(at: now).map(\.id) == [shop.id])
         try await certificates.record(now.addingTimeInterval(60 * 86400), for: shop, at: now)
-        #expect(try await MonitorsContext(repo: repo, userId: owner.id).certificate(of: shop)?.expiresAt == now.addingTimeInterval(60 * 86400))
+        #expect(try await MonitorsContext(repo: repo, organizationId: organization(of: owner, in: repo)).certificate(of: shop)?.expiresAt == now.addingTimeInterval(60 * 86400))
         #expect(try await certificates.due(at: now.addingTimeInterval(23 * 3600)).isEmpty)
         #expect(try await certificates.due(at: now.addingTimeInterval(86400)).map(\.id) == [shop.id])
     }

@@ -4,17 +4,26 @@ import Roost
 struct Credentials: Codable, Sendable {
     let email: String
     let password: String
+    let organization: String?
 }
 
 struct AccountsContext: Sendable {
     let repo: any Repo
     static let sessionLifetime: TimeInterval = 24 * 60 * 60
 
-    func register(email: String, password: String) async throws -> (User, String) {
+    func register(email: String, password: String, organization: String) async throws -> (User, String) {
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let organization = organization.trimmingCharacters(in: .whitespacesAndNewlines)
         var errors = ValidationErrors()
-        if email.isEmpty || !email.contains("@") { errors.add(field: "email", "Enter a valid email address") }
-        if password.count < Auth.minimumPasswordLength { errors.add(field: "password", "Password must be at least 8 characters") }
+        if organization.isEmpty {
+            errors.add(field: "organization", "Enter your organization's name")
+        }
+        if email.isEmpty || !email.contains("@") {
+            errors.add(field: "email", "Enter a valid email address")
+        }
+        if password.count < Auth.minimumPasswordLength {
+            errors.add(field: "password", "Password must be at least 8 characters")
+        }
         guard errors.isValid else { throw errors }
         if try await repo.query(User.self).where({ $0.email == email }).first() != nil {
             errors.add(field: "email", "Email is already taken")
@@ -28,6 +37,7 @@ struct AccountsContext: Sendable {
                 user.email = email
                 user.hashedPassword = hash
                 let created = try await transaction.insert(user)
+                _ = try await OrganizationsContext(repo: transaction).create(name: organization, admin: created)
                 try await Self.store(token: token, userId: created.id, in: transaction)
                 return (created, token)
             }
@@ -62,7 +72,8 @@ struct AccountsContext: Sendable {
     func revoke(token: String) async throws {
         let hash = Auth.sha256Hex(token)
         if let match = try await repo.query(UserToken.self)
-            .where({ $0.token == hash && $0.context == "session" }).first() {
+            .where({ $0.token == hash && $0.context == "session" }).first()
+        {
             try await repo.delete(UserToken.self, id: match.id)
         }
     }

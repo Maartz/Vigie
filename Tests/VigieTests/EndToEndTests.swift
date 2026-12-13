@@ -32,7 +32,7 @@ private func journey(_ app: TestApp<Vigie>, repo: any Repo, ada adaEmail: String
     let form = try await ada.get("/auth/register")
     #expect(try await app.unroutedLinks(in: form) == [])
     let signedUp = try await ada.post("/auth/register", form: [
-        "email": adaEmail, "password": "a-long-password", "_csrf_token": csrf(form),
+        "email": adaEmail, "password": "a-long-password", "organization": "Acme", "_csrf_token": csrf(form),
     ])
     #expect(signedUp.header("Location") == "/monitors")
     let list = try await ada.get("/monitors")
@@ -71,11 +71,16 @@ private func journey(_ app: TestApp<Vigie>, repo: any Repo, ada adaEmail: String
     #expect(try await repo.get(Monitor.self, id: id)?.lastStatus == "down")
     #expect(await app.mailbox.sentEmails.isEmpty)
 
-    // Had the site been up, the next check alerts its owner.
+    // Had the site been up, the next check alerts the organization's responders. Ada
+    // registered it, so she's its admin: the alert goes to Rex, its responder, not to her.
+    let owner = try #require(try await repo.query(User.self).where { $0.email == adaEmail }.all().first)
+    let acme = try await repo.getOrFail(Organization.self, id: organization(of: owner, in: repo))
+    #expect(acme.name == "Acme")
+    try await addMember(makeUser("rex@vigie.test", in: repo), to: acme, role: .responder, in: repo)
     _ = try await repo.update(Monitor.self, id: id, Changes<Monitor>().setting(\.lastStatus, to: "up"))
     try await app.jobs.triggerScheduled(CheckAllMonitorsJob.self)
     #expect(await app.mailbox.sentEmails.map(\.subject) == ["Local site is down"])
-    #expect(await app.mailbox.sentEmails.map(\.to) == [adaEmail])
+    #expect(await app.mailbox.sentEmails.map(\.to) == ["rex@vigie.test"])
     // The webhook goes out too. Nothing answers on port 9, so the job retries, then gives up.
     #expect(app.jobs.discarded(SendWebhookJob.self).map(\.parameters.url) == ["https://127.0.0.1:9/hook"])
     #expect(app.jobs.failedAttempts(SendWebhookJob.self) == SendWebhookJob.retryStrategy.maxAttempts)
@@ -88,9 +93,8 @@ private func journey(_ app: TestApp<Vigie>, repo: any Repo, ada adaEmail: String
     #expect(page.contains(/esw-hook="LatencyChart" data-points="\[\[\d+,null\],\[\d+,null\]\]" data-since="\d+"/))
     #expect(page.contains("No answer yet"))
 
-    // Anyone can read the public page, no account needed.
-    let owner = try #require(try await repo.query(User.self).where { $0.email == adaEmail }.all().first)
-    let status = try await app.browser().get("/status/\(owner.id)")
+    // Anyone can read the organization's public page, no account needed.
+    let status = try await app.browser().get("/status/\(acme.id)")
     #expect(status.text.contains("Local site"))
     #expect(status.text.contains("0.0% uptime"))
     #expect(status.text.contains(#"<body class="light">"#))
@@ -102,7 +106,7 @@ private func journey(_ app: TestApp<Vigie>, repo: any Repo, ada adaEmail: String
     let bob = app.browser()
     let bobForm = try await bob.get("/auth/register")
     _ = try await bob.post("/auth/register", form: [
-        "email": bobEmail, "password": "another-password", "_csrf_token": csrf(bobForm),
+        "email": bobEmail, "password": "another-password", "organization": "Bob's shop", "_csrf_token": csrf(bobForm),
     ])
     let bobToken = try csrf(await bob.get("/monitors/new"))
     #expect(try await bob.get(location).status.code == 404)

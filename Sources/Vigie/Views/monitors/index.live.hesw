@@ -68,6 +68,6 @@
             <h2>Your public status page</h2>
             <p class="muted">Anyone with the link sees your monitors live. No account needed.</p>
         </div>
-        <a class="btn" href={"/status/\(userId)"}>Open it</a>
+        <a class="btn" href={"/status/\(organizationId)"}>Open it</a>
     </section>
 </main>

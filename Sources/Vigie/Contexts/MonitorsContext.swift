@@ -5,15 +5,20 @@ struct MonitorsContext: ResourceContext {
     static let permitted = Monitor.editable
     let monitors: ScopedRepo<Monitor, UUID>
 
-    init(repo: any Repo, userId: UUID) {
-        monitors = repo.scoped(\Monitor.userId, to: userId)
+    init(repo: any Repo, organizationId: UUID) {
+        monitors = repo.scoped(\Monitor.organizationId, to: organizationId)
     }
 
     init(_ conn: Connection) throws {
-        guard let userId = conn.authenticatedUserID.flatMap(UUID.init(uuidString:)) else {
+        guard conn.authenticatedUserID != nil else {
             throw NexusHTTPError(.unauthorized, message: "Sign in first")
         }
-        self.init(repo: conn.repo(), userId: userId)
+
+        guard let organizationId = conn.currentOrganizationID else {
+            throw NexusHTTPError(.forbidden, message: "You're not a member of any organization")
+        }
+
+        self.init(repo: conn.repo(), organizationId: organizationId)
     }
 
     func list() async throws -> [Monitor] {
@@ -107,8 +112,8 @@ struct MonitorHistory: Sendable {
 enum MonitorEvent: Codable, Sendable {
     case checked
 
-    static func topic(_ userId: UUID) -> String {
-        "monitors:\(userId)"
+    static func topic(_ organizationId: UUID) -> String {
+        "monitors:\(organizationId)"
     }
 }
 

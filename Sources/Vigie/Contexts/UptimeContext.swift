@@ -40,17 +40,17 @@ struct UptimeContext {
             _ = try await tx.insert(check)
             try await Self.trackIncident(of: current, status: status, repo: tx)
 
-            guard let previous = current.lastStatus, previous != status,
-                  let owner = try await tx.get(User.self, id: current.userId) else { return }
+            guard let previous = current.lastStatus, previous != status else { return }
+            let recipients = try await OrganizationsContext(repo: tx).responderEmails(of: current.organizationId)
 
             try await MonitorAlert.enqueue(
-                for: current, owner: owner, webhooks: webhooks, in: tx,
+                for: current, recipients: recipients, webhooks: webhooks, in: tx,
                 subject: "\(current.name) is \(status)",
                 body: "\(current.name) (\(current.target)) went from \(previous) to \(status).\n\n\(Roost.url("/monitors"))",
                 webhookText: "\(current.name) is \(status): \(current.target)"
             )
         }
-        await vigiePubSub.broadcast(MonitorEvent.checked, to: MonitorEvent.topic(monitor.userId))
+        await vigiePubSub.broadcast(MonitorEvent.checked, to: MonitorEvent.topic(monitor.organizationId))
         try await MonitorAlert.deliverPending(for: id, repo: repo, mailer: mailer, jobs: jobs)
     }
 

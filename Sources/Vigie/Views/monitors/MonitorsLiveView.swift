@@ -4,7 +4,7 @@ import Roost
 struct MonitorsLiveView {
     let monitors: [MonitorHistory]
     let form: FormValues
-    let userId: UUID
+    let organizationId: UUID
 
     var down: [MonitorHistory] {
         monitors.filter { $0.monitor.lastStatus == "down" }

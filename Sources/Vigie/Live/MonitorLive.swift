@@ -4,7 +4,7 @@ struct MonitorLive: LivePage {
     typealias Info = MonitorEvent
 
     struct State: Sendable {
-        let userId: UUID
+        let organizationId: UUID
         let monitorId: UUID
         var page: MonitorShowView
     }
@@ -14,20 +14,20 @@ struct MonitorLive: LivePage {
     }
 
     func topics(_ conn: Connection, context _: LiveContext) throws -> [String] {
-        try [MonitorEvent.topic(Self.currentUserID(conn))]
+        try [MonitorEvent.topic(Self.currentOrganizationId(conn))]
     }
 
     func mount(_ conn: Connection, context: LiveContext) async throws -> State {
         guard let id = context.parameters["id"].flatMap(UUID.init(uuidString:)) else {
             throw NexusHTTPError(.notFound, message: "No monitor here")
         }
-        let userId = try Self.currentUserID(conn)
-        return try await State(userId: userId, monitorId: id, page: Self.page(id, MonitorsContext(conn)))
+        let organizationId = try Self.currentOrganizationId(conn)
+        return try await State(organizationId: organizationId, monitorId: id, page: Self.page(id, MonitorsContext(conn)))
     }
 
     func handleInfo(_: MonitorEvent, state: State, conn: Connection) async throws -> State {
         var next = state
-        next.page = try await Self.page(state.monitorId, MonitorsContext(repo: conn.repo(), userId: state.userId))
+        next.page = try await Self.page(state.monitorId, MonitorsContext(repo: conn.repo(), organizationId: state.organizationId))
         return next
     }
 
@@ -46,8 +46,8 @@ struct MonitorLive: LivePage {
         )
     }
 
-    private static func currentUserID(_ conn: Connection) throws -> UUID {
-        guard let id = conn.authenticatedUserID.flatMap(UUID.init(uuidString:)) else { throw LiveError.unauthorized }
+    private static func currentOrganizationId(_ conn: Connection) throws -> UUID {
+        guard conn.authenticatedUserID != nil, let id = conn.currentOrganizationID else { throw LiveError.unauthorized }
         return id
     }
 }

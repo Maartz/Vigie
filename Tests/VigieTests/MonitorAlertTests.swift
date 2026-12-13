@@ -24,7 +24,7 @@ func retryMonitorMail(withoutCheck: Bool) async throws {
         let owner = try await makeUser("outbox-\(withoutCheck)@vigie.test", in: repo)
         var fixture = Monitor()
         fixture.name = "Backups"
-        fixture.userId = owner.id
+        fixture.organizationId = try await organization(of: owner, in: repo)
         fixture.kind = "heartbeat"
         fixture.url = ""
         fixture.webhookUrl = "https://hooks.example.test/alerts"

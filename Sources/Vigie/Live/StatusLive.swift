@@ -4,17 +4,17 @@ struct StatusLive: LivePage {
     typealias Info = MonitorEvent
 
     struct State: Sendable {
-        let userId: UUID
+        let organizationId: UUID
         var monitors: [MonitorHistory]
     }
 
     func topics(_: Connection, context: LiveContext) throws -> [String] {
-        try [MonitorEvent.topic(Self.userId(context))]
+        try [MonitorEvent.topic(Self.organizationId(context))]
     }
 
     func mount(_ conn: Connection, context: LiveContext) async throws -> State {
-        let userId = try Self.userId(context)
-        return try await State(userId: userId, monitors: Self.history(userId, conn))
+        let organizationId = try Self.organizationId(context)
+        return try await State(organizationId: organizationId, monitors: Self.history(organizationId, conn))
     }
 
     func handleEvent(_: LiveEvent, state _: State, conn _: Connection) async throws -> State {
@@ -23,7 +23,7 @@ struct StatusLive: LivePage {
 
     func handleInfo(_: MonitorEvent, state: State, conn: Connection) async throws -> State {
         var next = state
-        next.monitors = try await Self.history(state.userId, conn)
+        next.monitors = try await Self.history(state.organizationId, conn)
         return next
     }
 
@@ -31,7 +31,7 @@ struct StatusLive: LivePage {
         StatusLiveView(monitors: state.monitors).render()
     }
 
-    private static func userId(_ context: LiveContext) throws -> UUID {
+    private static func organizationId(_ context: LiveContext) throws -> UUID {
         guard let id = context.parameters["id"].flatMap(UUID.init(uuidString:)) else {
             throw NexusHTTPError(.notFound, message: "No status page here")
         }
@@ -39,7 +39,7 @@ struct StatusLive: LivePage {
         return id
     }
 
-    private static func history(_ userId: UUID, _ conn: Connection) async throws -> [MonitorHistory] {
-        try await MonitorsContext(repo: conn.repo(), userId: userId).history(since: .now.addingTimeInterval(-3600))
+    private static func history(_ organizationId: UUID, _ conn: Connection) async throws -> [MonitorHistory] {
+        try await MonitorsContext(repo: conn.repo(), organizationId: organizationId).history(since: .now.addingTimeInterval(-3600))
     }
 }

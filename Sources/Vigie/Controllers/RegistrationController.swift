@@ -18,15 +18,16 @@ struct RegistrationController: Controller {
 
     static func create(_ conn: Connection) async throws -> Connection {
         let email = conn.bodyParams["email"] ?? ""
+        let organization = conn.bodyParams["organization"] ?? ""
         do {
             let form = try conn.permit(Credentials.self)
             let (user, token) = try await AccountsContext(repo: conn.repo()).register(
-                email: form.email, password: form.password
+                email: form.email, password: form.password, organization: organization
             )
             return conn.loginUser(user, token: token).putFlash(.info, "Account created").redirectAfterLogin()
         } catch let errors as ValidationErrors {
             let message = errors.fieldErrors.sorted { $0.key < $1.key }.flatMap { $0.value }.joined(separator: ". ")
-            return try conn.render(RegisterView(email: email, error: message), title: "Register", status: .unprocessableContent)
+            return try conn.render(RegisterView(email: email, organization: organization, error: message), title: "Register", status: .unprocessableContent)
         }
     }
 }

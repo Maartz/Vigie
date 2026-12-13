@@ -8,7 +8,7 @@ func statusChangeMails() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let mailer = TestDelivery()
         let owner = try await makeUser("owner@vigie.test", in: repo)
-        let monitors = MonitorsContext(repo: repo, userId: owner.id)
+        let monitors = try await MonitorsContext(repo: repo, organizationId: organization(of: owner, in: repo))
         let id = try await makeMonitor("site", for: owner, in: repo).id
 
         try await UptimeContext(repo: repo, mailer: mailer).record("up", latency: 42, for: monitors.get(id))
@@ -27,7 +27,7 @@ func statusChangeMails() async throws {
 func incidents() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let owner = try await makeUser("owner@vigie.test", in: repo)
-        let monitors = MonitorsContext(repo: repo, userId: owner.id)
+        let monitors = try await MonitorsContext(repo: repo, organizationId: organization(of: owner, in: repo))
         let id = try await makeMonitor("site", for: owner, in: repo).id
         func incidents() async throws -> [Incident] {
             try await repo.query(Incident.self).where { $0.monitorId == id }.orderBy(\.startedAt, .asc).all()

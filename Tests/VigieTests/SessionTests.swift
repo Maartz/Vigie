@@ -26,7 +26,7 @@ private func signInThenOut(on app: TestApp<Vigie>, checkingOn restarted: TestApp
     let ada = app.browser()
     let form = try await ada.get("/auth/register")
     let signedUp = try await ada.post("/auth/register", form: [
-        "email": "ada@vigie.test", "password": "a-long-password", "_csrf_token": csrf(form),
+        "email": "ada@vigie.test", "password": "a-long-password", "organization": "Acme", "_csrf_token": csrf(form),
     ])
     // The cookie as the browser keeps it, sent from somewhere else.
     let copy = signedUp.cookies.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")

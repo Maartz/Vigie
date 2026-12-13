@@ -48,14 +48,17 @@ extension MonitorAlert {
     /// Queues the owner's email, and the webhook message when the monitor has a webhook and
     /// a job queue can send it. `deliverPending` sends them once `tx` commits.
     static func enqueue(
-        for monitor: Monitor, owner: User, webhooks: Bool, in tx: any Repo, subject: String, body: String, webhookText: String
+        for monitor: Monitor, recipients: [String], webhooks: Bool, in tx: any Repo, subject: String, body: String, webhookText: String
     ) async throws {
         var alert = MonitorAlert()
         alert.monitorId = monitor.id
-        alert.destination = owner.email
         alert.subject = subject
         alert.body = body
-        _ = try await tx.insert(alert)
+
+        for recipient in recipients {
+            alert.destination = recipient
+            _ = try await tx.insert(alert)
+        }
         guard let webhook = monitor.webhookUrl, webhooks else { return }
         alert.destination = webhook
         alert.subject = nil

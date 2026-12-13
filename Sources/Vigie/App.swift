@@ -33,6 +33,7 @@ struct Vigie: RoostApp {
             AddHeartbeatToMonitors()
             CreateMonitorAlerts()
             CreateMonitorCertificates()
+            CreateOrganizations()
             // roost:migrations
         }
     }
@@ -54,7 +55,7 @@ struct Vigie: RoostApp {
 
     var plugs: [Plug] {
         [requestId(), roost_requestLogger(), roost_staticFiles()] + browserPlugs() + [
-            fetchCurrentUser(),
+            fetchCurrentUser(), fetchCurrentOrganization(),
             // roost:plugs
         ]
     }

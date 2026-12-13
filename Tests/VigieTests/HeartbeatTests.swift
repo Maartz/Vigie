@@ -9,7 +9,7 @@ func heartbeatPing() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let owner = try await makeUser("cron@vigie.test", in: repo)
         var heartbeat = Monitor()
-        heartbeat.userId = owner.id
+        heartbeat.organizationId = try await organization(of: owner, in: repo)
         heartbeat.name = "Backups"
         heartbeat.url = ""
         heartbeat.kind = "heartbeat"
@@ -51,7 +51,7 @@ func pingTokens() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let owner = try await makeUser("cron@vigie.test", in: repo)
         let changes = try FormValues(["name": "Backups", "kind": "heartbeat", "url": "", "periodMinutes": "60"]).decode(Monitor.editable)
-        let backups = try await MonitorsContext(repo: repo, userId: owner.id).create(changes)
+        let backups = try await MonitorsContext(repo: repo, organizationId: organization(of: owner, in: repo)).create(changes)
         let site = try await makeMonitor("Site", for: owner, in: repo)
         #expect(backups.isHeartbeat)
         #expect(backups.periodMinutes == 60)
@@ -91,7 +91,7 @@ func heartbeatThroughTheForms() async throws {
         let ada = app.browser()
         let register = try await ada.get("/auth/register")
         _ = try await ada.post("/auth/register", form: [
-            "email": "cron@vigie.test", "password": "a-long-password", "_csrf_token": csrf(register),
+            "email": "cron@vigie.test", "password": "a-long-password", "organization": "Acme", "_csrf_token": csrf(register),
         ])
 
         // The form starts on an HTTP check, every hour for a heartbeat; CSS shows one field or the other.
@@ -129,7 +129,7 @@ func heartbeatGoesSilent() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let owner = try await makeUser("cron@vigie.test", in: repo)
         var heartbeat = Monitor()
-        heartbeat.userId = owner.id
+        heartbeat.organizationId = try await organization(of: owner, in: repo)
         heartbeat.name = "Backups"
         heartbeat.url = ""
         heartbeat.kind = "heartbeat"

@@ -4,29 +4,29 @@ struct MonitorsLive: LivePage {
     typealias Info = MonitorEvent
 
     struct State: Sendable {
-        let scopeId: UUID
+        let organizationId: UUID
         var monitors: [MonitorHistory]
         var form = FormValues([:])
     }
 
     func topics(_ conn: Connection, context _: LiveContext) throws -> [String] {
-        try [MonitorEvent.topic(Self.currentUserID(conn))]
+        try [MonitorEvent.topic(Self.currentOrganizationId(conn))]
     }
 
     func handleInfo(_: MonitorEvent, state: State, conn: Connection) async throws -> State {
         var next = state
-        next.monitors = try await Self.history(MonitorsContext(repo: conn.repo(), userId: state.scopeId))
+        next.monitors = try await Self.history(MonitorsContext(repo: conn.repo(), organizationId: state.organizationId))
         return next
     }
 
     func mount(_ conn: Connection, context _: LiveContext) async throws -> State {
-        let scopeId = try Self.currentUserID(conn)
-        return try await State(scopeId: scopeId, monitors: Self.history(MonitorsContext(conn)))
+        let organizationId = try Self.currentOrganizationId(conn)
+        return try await State(organizationId: organizationId, monitors: Self.history(MonitorsContext(conn)))
     }
 
     func handleEvent(_ event: LiveEvent, state: State, conn: Connection) async throws -> State {
         // The page belongs to the user who opened it.
-        guard try Self.currentUserID(conn) == state.scopeId else { throw LiveError.unauthorized }
+        guard try Self.currentOrganizationId(conn) == state.organizationId else { throw LiveError.unauthorized }
         let context = try MonitorsContext(conn)
         var next = state
         switch event.name {
@@ -56,11 +56,11 @@ struct MonitorsLive: LivePage {
     }
 
     func render(_ state: State) -> ESWLiveRender {
-        MonitorsLiveView(monitors: state.monitors, form: state.form, userId: state.scopeId).render()
+        MonitorsLiveView(monitors: state.monitors, form: state.form, organizationId: state.organizationId).render()
     }
 
-    private static func currentUserID(_ conn: Connection) throws -> UUID {
-        guard let id = conn.authenticatedUserID.flatMap(UUID.init(uuidString:)) else { throw LiveError.unauthorized }
+    private static func currentOrganizationId(_ conn: Connection) throws -> UUID {
+        guard conn.authenticatedUserID != nil, let id = conn.currentOrganizationID else { throw LiveError.unauthorized }
         return id
     }
 

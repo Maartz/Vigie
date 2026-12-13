@@ -33,16 +33,16 @@ func monitorsAreScopedToTheirOwner() async throws {
         let ada = try await makeUser("ada@vigie.test", in: repo)
         let bob = try await makeUser("bob@vigie.test", in: repo)
         let site = try await makeMonitor("site", for: ada, in: repo)
-        let bobs = MonitorsContext(repo: repo, userId: bob.id)
+        let bobs = try await MonitorsContext(repo: repo, organizationId: organization(of: bob, in: repo))
 
         #expect(try await bobs.list().isEmpty)
         await #expect(throws: SpectroError.self) { try await bobs.get(site.id) }
         await #expect(throws: SpectroError.self) { try await bobs.delete(site.id) }
-        #expect(try await MonitorsContext(repo: repo, userId: ada.id).list().map(\.id) == [site.id])
+        #expect(try await MonitorsContext(repo: repo, organizationId: organization(of: ada, in: repo)).list().map(\.id) == [site.id])
     }
 }
 
-@Test("The public status page shows only its owner's monitors")
+@Test("The public status page shows only its organization's monitors")
 func publicStatusPage() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let ada = try await makeUser("ada@vigie.test", in: repo)
@@ -51,7 +51,7 @@ func publicStatusPage() async throws {
         _ = try await makeMonitor("bob-site", for: bob, in: repo)
         let app = try await TestApp(Vigie.self, repository: repo)
 
-        let page = try await app.get("/status/\(ada.id)")
+        let page = try await app.get("/status/\(organization(of: ada, in: repo))")
         #expect(page.status.code == 200)
         #expect(page.text.contains("ada-site"))
         #expect(!page.text.contains("bob-site"))
@@ -70,7 +70,7 @@ func monitorHistory() async throws {
         try await UptimeContext(repo: repo, mailer: TestDelivery()).record("down", for: site)
         try await UptimeContext(repo: repo, mailer: TestDelivery()).record("up", latency: 7, for: makeMonitor("other", for: bob, in: repo))
 
-        let history = try await MonitorsContext(repo: repo, userId: ada.id).history(since: .now.addingTimeInterval(-60))
+        let history = try await MonitorsContext(repo: repo, organizationId: organization(of: ada, in: repo)).history(since: .now.addingTimeInterval(-60))
         #expect(history.map(\.monitor.id) == [site.id])
         // One transaction, so NOW() gives both checks the same created_at: compare as a set.
         #expect(history[0].checks.map(\.status).sorted() == ["down", "up"])

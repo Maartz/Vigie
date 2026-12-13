@@ -3,7 +3,7 @@ import Roost
 @Schema("monitors")
 struct Monitor {
     @ID var id: UUID
-    @ForeignKey var userId: UUID
+    @ForeignKey var organizationId: UUID
     @Column var name: String
     @Column var url: String
     @Timestamp var createdAt: Date

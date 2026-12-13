@@ -60,16 +60,17 @@ struct CertificatesContext {
                 _ = try await tx.insert(certificate)
             }
 
-            guard warn, let expiry, let owner = try await tx.get(User.self, id: current.userId) else { return }
+            guard warn, let expiry else { return }
+            let recipients = try await OrganizationsContext(repo: tx).responderEmails(of: current.organizationId)
             let phrase = Self.expiryPhrase(expiry, at: now)
             try await MonitorAlert.enqueue(
-                for: current, owner: owner, webhooks: webhooks, in: tx,
+                for: current, recipients: recipients, webhooks: webhooks, in: tx,
                 subject: "\(current.name)'s certificate \(phrase)",
                 body: "The TLS certificate of \(current.url) \(phrase), on \(expiry.formatted(date: .long, time: .shortened)).\n\n\(Roost.url("/monitors/\(id)"))",
                 webhookText: "\(current.name)'s certificate \(phrase): \(current.url)"
             )
         }
-        await vigiePubSub.broadcast(MonitorEvent.checked, to: MonitorEvent.topic(monitor.userId))
+        await vigiePubSub.broadcast(MonitorEvent.checked, to: MonitorEvent.topic(monitor.organizationId))
         try await MonitorAlert.deliverPending(for: id, repo: repo, mailer: mailer, jobs: jobs)
     }
 
