@@ -8,12 +8,12 @@ struct CheckAllMonitorsJob: RoostJob {
     struct Parameters: Codable, Sendable {}
 
     func execute(parameters _: Parameters, context: JobContext) async throws {
-        let repo = context.repo()
-        for monitor in try await repo.query(Monitor.self).all() {
+        let uptime = UptimeContext(context)
+        for monitor in try await uptime.repo.query(Monitor.self).all() {
             if !monitor.isHeartbeat {
                 try await context.queue.push(CheckMonitorJob.self, parameters: .init(monitorID: monitor.id))
             } else if monitor.missedPing(at: .now) {
-                try await CheckMonitorJob.record("down", for: monitor, repo: repo, mailer: context.mailer, jobs: context.queue)
+                try await uptime.record("down", for: monitor)
             }
         }
     }
@@ -29,57 +29,10 @@ struct CheckMonitorJob: RoostJob {
     }
 
     func execute(parameters: Parameters, context: JobContext) async throws {
-        let repo = context.repo()
-        guard let monitor = try await repo.get(Monitor.self, id: parameters.monitorID) else { return }
-
+        let uptime = UptimeContext(context)
+        guard let monitor = try await uptime.repo.get(Monitor.self, id: parameters.monitorID) else { return }
         let latency = await Self.ping(monitor.url)
-
-        try await Self.record(
-            latency == nil ? "down" : "up",
-            latency: latency,
-            for: monitor,
-            repo: repo,
-            mailer: context.mailer,
-            jobs: context.queue
-        )
-    }
-
-    static func record(
-        _ status: String, latency: Int? = nil, for monitor: Monitor, repo: any Repo, mailer: any MailDelivery = Mailer.delivery, jobs: (any RoostJobQueue)? = nil
-    ) async throws {
-        let id = monitor.id
-        try await repo.transaction { tx in
-            let current = try await tx.query(Monitor.self).where { $0.id == id }.lock(.update).firstOrFail()
-            _ = try await tx.update(Monitor.self, id: id, Changes<Monitor>()
-                .setting(\.lastStatus, to: status)
-                .setting(\.lastLatencyMs, to: latency)
-                .setting(\.lastCheckedAt, to: Date()))
-
-            var check = Check()
-            check.monitorId = id
-            check.status = status
-            check.latencyMs = latency
-            _ = try await tx.insert(check)
-            try await MonitorsContext.trackIncident(of: current, status: status, repo: tx)
-
-            guard let previous = current.lastStatus, previous != status,
-                  let owner = try await tx.get(User.self, id: current.userId) else { return }
-            var alert = MonitorAlert()
-            alert.monitorId = id
-            alert.destination = owner.email
-            alert.subject = "\(current.name) is \(status)"
-            alert.body = try "\(current.name) (\(current.target)) went from \(previous) to \(status).\n\n\(Roost.url("/monitors"))"
-            _ = try await tx.insert(alert)
-
-            if let webhook = current.webhookUrl, jobs != nil {
-                alert.destination = webhook
-                alert.subject = nil
-                alert.body = "\(current.name) is \(status): \(current.target)"
-                _ = try await tx.insert(alert)
-            }
-        }
-        await vigiePubSub.broadcast(MonitorEvent.checked, to: MonitorEvent.topic(monitor.userId))
-        try await MonitorAlert.deliverPending(for: id, repo: repo, mailer: mailer, jobs: jobs)
+        try await uptime.record(latency == nil ? "down" : "up", latency: latency, for: monitor)
     }
 
     static func ping(_ url: String) async -> Int? {

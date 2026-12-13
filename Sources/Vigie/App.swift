@@ -73,12 +73,7 @@ struct Vigie: RoostApp {
         }
         GET("/ping/:token") { conn in
             let token = conn.params["token"] ?? ""
-            guard try await MonitorsContext.ping(
-                token: token,
-                repo: conn.repo(),
-                mailer: conn.mailer,
-                jobs: conn.jobs
-            ) != nil else { throw NexusHTTPError(.notFound, message: "No heartbeat here") }
+            guard try await UptimeContext(conn).ping(token: token) != nil else { throw NexusHTTPError(.notFound, message: "No heartbeat here") }
             return conn.text("ok")
         }
         GET("/badge/:id") { conn in
@@ -86,7 +81,7 @@ struct Vigie: RoostApp {
                 throw NexusHTTPError(.notFound, message: "No badge here")
             }
 
-            let history = try await MonitorsContext.badgeHistory(of: id, repo: conn.repo(), since: .now.addingTimeInterval(-86400))
+            let history = try await UptimeContext(conn).badgeHistory(of: id, since: .now.addingTimeInterval(-86400))
             return conn
                 .data(Data(BadgeView(history: history).render().utf8), contentType: "image/svg+xml")
                 .putRespHeader(.cacheControl, "public, max-age=60")

@@ -44,13 +44,6 @@ struct MonitorsContext: ResourceContext {
             .all()
     }
 
-    static func ping(token: String, repo: any Repo, mailer: any MailDelivery, jobs: any RoostJobQueue) async throws -> Monitor? {
-        let monitor = try await repo.query(Monitor.self).where { $0.pingToken == token }.all().first
-        guard let monitor, monitor.isHeartbeat else { return nil }
-        try await CheckMonitorJob.record("up", for: monitor, repo: repo, mailer: mailer, jobs: jobs)
-        return monitor
-    }
-
     func checks(of monitor: Monitor, since date: Date) async throws -> [Check] {
         try await monitors.repo.query(Check.self)
             .where { $0.monitorId == monitor.id && $0.createdAt >= date }
@@ -112,33 +105,6 @@ enum MonitorEvent: Codable, Sendable {
 
     static func topic(_ userId: UUID) -> String {
         "monitors:\(userId)"
-    }
-}
-
-extension MonitorsContext {
-    static func badgeHistory(of id: UUID, repo: any Repo, since date: Date) async throws -> MonitorHistory {
-        let monitor = try await repo.getOrFail(Monitor.self, id: id)
-        let checks = try await repo.query(Check.self)
-            .where { $0.monitorId == id && $0.createdAt >= date }
-            .all()
-
-        return MonitorHistory(monitor: monitor, checks: checks)
-    }
-
-    static func trackIncident(of monitor: Monitor, status: String, repo: any Repo) async throws {
-        if status == "down", monitor.lastStatus != "down" {
-            var incident = Incident()
-            incident.monitorId = monitor.id
-            incident.startedAt = .now
-            _ = try await repo.insert(incident)
-        } else if status == "up", monitor.lastStatus == "down" {
-            let open = try await repo.query(Incident.self)
-                .where { $0.monitorId == monitor.id && $0.endedAt.isNull() }
-                .all()
-            for incident in open {
-                _ = try await repo.update(Incident.self, id: incident.id, Changes<Incident>().setting(\.endedAt, to: .now))
-            }
-        }
     }
 }
 
