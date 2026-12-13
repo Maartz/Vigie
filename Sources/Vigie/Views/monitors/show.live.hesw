@@ -9,13 +9,7 @@
     </div>
 
     <section class="card">
-        <dl class="facts">
-            <div><dt>Last check</dt><dd>{lastChecked}</dd></div>
-            <div :if={!monitor.isHeartbeat}><dt>Latency</dt><dd class="mono">{latency}</dd></div>
-            <div :if={monitor.isHeartbeat}><dt>Down after</dt><dd>{lateAfter} of silence</dd></div>
-            <div :if={hasCertificate}><dt>Certificate</dt><dd class={certificateSoon ? "soon" : ""}>{certificateStatus}<span class="fact-note" :if={!certificateDate.isEmpty}>{certificateDate}</span></dd></div>
-            <div><dt>Watching since</dt><dd>{watchingSince}</dd></div>
-        </dl>
+        <.monitor-facts page={self} />
     </section>
 
     <section class="card ping-card" :if={monitor.isHeartbeat}>
@@ -51,8 +45,14 @@
 
     <div class="actions-row" :if={canManage}>
         <a class="btn" href={"/monitors/\(monitor.id)/edit"}>Edit</a>
-        <.form action={"/monitors/\(monitor.id)"} method="delete" id="delete-monitor">
-            <button class="btn danger" type="submit">Delete monitor</button>
-        </.form>
+        <button class="btn danger" type="button" commandfor={"delete-dialog-\(monitor.id)"} command="show-modal">Delete monitor</button>
+        <dialog class="modal" id={"delete-dialog-\(monitor.id)"} aria-labelledby="delete-title">
+            <h2 id="delete-title">Delete {monitor.name}?</h2>
+            <p class="muted">Its checks, incidents and certificate go with it. This can't be undone.</p>
+            <.form action={"/monitors/\(monitor.id)"} method="delete" id="delete-monitor" class="modal-actions">
+                <button class="btn" type="button" commandfor={"delete-dialog-\(monitor.id)"} command="close">Cancel</button>
+                <button class="btn danger" type="submit">Delete monitor</button>
+            </.form>
+        </dialog>
     </div>
 </main>

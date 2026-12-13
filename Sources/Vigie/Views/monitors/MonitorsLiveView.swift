@@ -1,12 +1,67 @@
 import Roost
 
+/// What the list opens over itself, from its URL: `?new`, `?peek=<id>` or `?edit=<id>`.
+enum MonitorModal: Sendable {
+    case new(FormValues)
+    case peek(MonitorShowView)
+    case edit(Monitor, FormValues)
+
+    /// The same modal, with its form as the reader is filling it in.
+    func with(_ form: FormValues) -> MonitorModal {
+        switch self {
+        case .new: .new(form)
+        case let .edit(monitor, _): .edit(monitor, form)
+        case .peek: self
+        }
+    }
+}
+
 @ESWTemplate("index.live.hesw")
 struct MonitorsLiveView {
     let monitors: [MonitorHistory]
-    let form: FormValues
     let organizationId: UUID
     /// Admins and responders change monitors; observers only read.
     var canManage = false
+    var modal: MonitorModal? = nil
+
+    var newForm: FormValues? {
+        guard case let .new(form)? = modal else { return nil }
+        return form
+    }
+
+    /// The card being looked at, as a list of zero or one, for the template's `:for`.
+    var peeked: [MonitorShowView] {
+        guard case let .peek(page)? = modal else { return [] }
+        return [page]
+    }
+
+    var editing: Monitor? {
+        guard case let .edit(monitor, _)? = modal else { return nil }
+        return monitor
+    }
+
+    var editForm: FormValues {
+        guard case let .edit(_, form)? = modal else { return FormValues([:]) }
+        return form
+    }
+
+    var modalTitle: String {
+        switch modal {
+        case .new?: "New monitor"
+        case let .peek(page)?: page.monitor.name
+        case let .edit(monitor, _)?: "Edit \(monitor.name)"
+        case nil: ""
+        }
+    }
+
+    /// The full page each modal opens.
+    var modalExpand: String {
+        switch modal {
+        case let .peek(page)?: "/monitors/\(page.monitor.id)"
+        case let .edit(monitor, _)?: "/monitors/\(monitor.id)/edit"
+        default: "/monitors/new"
+        }
+    }
 
     var down: [MonitorHistory] {
         monitors.filter { $0.monitor.lastStatus == "down" }

@@ -41,5 +41,14 @@ const LatencyChart = {
   },
 };
 
-registerHooks({ LatencyChart });
+const Modal = {
+  mounted() {
+    this.el.addEventListener("close", () => this.pushEvent("close-modal", {}));
+    this.updated();
+  },
+  updated() {
+    if (!this.el.open) this.el.showModal();
+  }
+}
+registerHooks({ LatencyChart, Modal });
 

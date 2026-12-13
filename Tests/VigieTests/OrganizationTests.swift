@@ -32,10 +32,11 @@ func signupNeedsAnOrganizationName() async throws {
 @Test("A monitor belongs to its organization: another one neither lists nor reads it")
 func monitorsBelongToTheirOrganization() async throws {
     try await withTestDatabase(Vigie.self) { repo in
-        let acme = try await makeOrganization("Acme", admin: makeUser("ada@vigie.test", in: repo), in: repo)
+        let ada = try await makeUser("ada@vigie.test", in: repo)
+        let acme = try await makeOrganization("Acme", admin: ada, in: repo)
         let globex = try await makeOrganization("Globex", admin: makeUser("bob@vigie.test", in: repo), in: repo)
         let changes = try FormValues(["name": "Shop", "kind": "http", "url": "https://shop.example"]).decode(Monitor.editable)
-        let shop = try await MonitorsContext(repo: repo, organizationId: acme.id).create(changes)
+        let shop = try await monitors(of: ada, in: repo).create(changes)
         #expect(shop.organizationId == acme.id)
 
         let theirs = MonitorsContext(repo: repo, organizationId: globex.id)
@@ -48,7 +49,8 @@ func monitorsBelongToTheirOrganization() async throws {
 func alertsGoToActiveResponders() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let mailer = TestDelivery()
-        let acme = try await makeOrganization("Acme", admin: makeUser("admin@vigie.test", in: repo), in: repo)
+        let admin = try await makeUser("admin@vigie.test", in: repo)
+        let acme = try await makeOrganization("Acme", admin: admin, in: repo)
         try await addMember(makeUser("rex@vigie.test", in: repo), to: acme, role: .responder, in: repo)
         try await addMember(makeUser("vendor@vigie.test", in: repo), to: acme, role: .responder, external: true, in: repo)
         try await addMember(makeUser("audit@vigie.test", in: repo), to: acme, role: .observer, in: repo)
@@ -57,7 +59,7 @@ func alertsGoToActiveResponders() async throws {
         #expect(!gone.isActive)
 
         let changes = try FormValues(["name": "Shop", "kind": "http", "url": "http://127.0.0.1:9"]).decode(Monitor.editable)
-        let shop = try await MonitorsContext(repo: repo, organizationId: acme.id).create(changes)
+        let shop = try await monitors(of: admin, in: repo).create(changes)
         let uptime = UptimeContext(repo: repo, mailer: mailer)
         try await uptime.record("up", latency: 42, for: shop)
         try await uptime.record("down", for: shop)
@@ -79,7 +81,7 @@ func sessionKeepsTheOrganization() async throws {
         let owner = try #require(try await repo.query(User.self).where { $0.email == "ada@vigie.test" }.first())
         let acme = try await organization(of: owner, in: repo)
         let changes = try FormValues(["name": "Shop", "kind": "http", "url": "https://shop.example"]).decode(Monitor.editable)
-        _ = try await MonitorsContext(repo: repo, organizationId: acme).create(changes)
+        _ = try await monitors(of: owner, in: repo).create(changes)
 
         let list = try await ada.get("/monitors")
         #expect(list.status.code == 200)

@@ -5,50 +5,97 @@ struct MonitorsLive: LivePage {
 
     struct State: Sendable {
         let organizationId: UUID
-        var monitors: [MonitorHistory]
-        var form = FormValues([:])
+        var monitors: [MonitorHistory] = []
+        var canManage = false
+        var accessRemoved = false
+        /// What the URL opens over the list: `?new`, `?peek=<id>` or `?edit=<id>`.
+        var modal: MonitorModal?
     }
 
     func topics(_ conn: Connection, context _: LiveContext) throws -> [String] {
-        try [MonitorEvent.topic(Self.currentOrganizationId(conn))]
-    }
-
-    func handleInfo(_: MonitorEvent, state: State, conn: Connection) async throws -> State {
-        var next = state
-        next.monitors = try await Self.history(MonitorsContext(repo: conn.repo(), organizationId: state.organizationId))
-        return next
+        guard let organizationId = conn.currentOrganizationID else {
+            throw NexusHTTPError(.forbidden, message: "You're not a member of any organization")
+        }
+        return [MonitorEvent.topic(organizationId)]
     }
 
     func mount(_ conn: Connection, context _: LiveContext) async throws -> State {
-        let organizationId = try Self.currentOrganizationId(conn)
-        return try await State(organizationId: organizationId, monitors: Self.history(MonitorsContext(conn)))
+        let member = try await Member.current(conn)
+        return try await Self.refresh(State(organizationId: member.organizationId), as: member, conn)
+    }
+
+    /// Runs after `mount`, then each time the URL changes without loading a page: an
+    /// `esw-patch` link, the back button, or a handler's `LiveNavigation.patch`.
+    /// A URL that opens nothing, such as an unknown id, shows the list alone.
+    func handleParams(_ location: LiveLocation, state: State, conn: Connection) async throws -> State {
+        guard let member = try await Member.of(conn, in: state.organizationId) else {
+            return State(organizationId: state.organizationId, accessRemoved: true)
+        }
+        let context = MonitorsContext(member: member, repo: conn.repo())
+        let canManage = member.can(.manageMonitors)
+        var next = state
+        next.modal = nil
+        if let id = location.value("peek").flatMap(UUID.init(uuidString:)) {
+            next.modal = try? await .peek(MonitorShowView.load(id, context))
+        } else if canManage, let id = location.value("edit").flatMap(UUID.init(uuidString:)),
+                  let monitor = try? await context.get(id)
+        {
+            next.modal = .edit(monitor, FormValues(monitor, Monitor.editable))
+        } else if canManage, location.query["new"] != nil {
+            next.modal = .new(FormValues([:]))
+        }
+        return next
+    }
+
+    func handleInfo(_: MonitorEvent, state: State, conn: Connection) async throws -> State {
+        guard let member = try await Member.of(conn, in: state.organizationId) else {
+            return State(organizationId: state.organizationId, accessRemoved: true)
+        }
+        var next = try await Self.refresh(state, as: member, conn)
+        // The open card follows its monitor's checks; it closes if the monitor is gone.
+        if case let .peek(page)? = state.modal {
+            next.modal = try? await .peek(MonitorShowView.load(page.monitor.id, MonitorsContext(member: member, repo: conn.repo())))
+        }
+        return next
     }
 
     func handleEvent(_ event: LiveEvent, state: State, conn: Connection) async throws -> State {
-        // The page belongs to the user who opened it.
-        guard try Self.currentOrganizationId(conn) == state.organizationId else { throw LiveError.unauthorized }
-        let context = try MonitorsContext(conn)
+        guard let member = try await Member.of(conn, in: state.organizationId) else {
+            return State(organizationId: state.organizationId, accessRemoved: true)
+        }
+        let context = MonitorsContext(member: member, repo: conn.repo())
         var next = state
+        next.canManage = member.can(.manageMonitors)
         switch event.name {
         case "validate", "save":
+            guard let modal = state.modal else { throw LiveError.invalidEvent }
             let values = event.values.compactMapValues(\.first)
             do {
                 let changes = try FormValues(values).decode(Monitor.editable)
                 if event.name == "save" {
-                    _ = try await context.create(changes)
+                    let saved = switch modal {
+                    case .new: try await context.create(changes)
+                    case let .edit(monitor, _): try await context.update(monitor.id, with: changes)
+                    case .peek: throw LiveError.invalidEvent
+                    }
                     next.monitors = try await Self.history(context)
-                    next.form = FormValues([:])
+                    try LiveNavigation.patch(to: "/monitors?peek=\(saved.id)")
                 } else {
                     _ = try await Monitor.validate(changes)
-                    next.form = FormValues(values)
+                    next.modal = modal.with(FormValues(values))
                 }
             } catch let errors as ValidationErrors {
-                next.form = FormValues(values, errors: errors)
+                next.modal = modal.with(FormValues(values, errors: errors))
             }
         case "delete":
             guard let id = event.value("id").flatMap(UUID.init(uuidString:)) else { throw LiveError.invalidEvent }
             try await context.delete(id)
             next.monitors = try await Self.history(context)
+            if state.modal != nil {
+                try LiveNavigation.patch(to: "/monitors")
+            }
+        case "close-modal":
+            try LiveNavigation.patch(to: "/monitors")
         default:
             throw LiveError.invalidEvent
         }
@@ -56,15 +103,22 @@ struct MonitorsLive: LivePage {
     }
 
     func render(_ state: State) -> ESWLiveRender {
-        MonitorsLiveView(monitors: state.monitors, form: state.form, organizationId: state.organizationId).render()
-    }
-
-    private static func currentOrganizationId(_ conn: Connection) throws -> UUID {
-        guard conn.authenticatedUserID != nil, let id = conn.currentOrganizationID else { throw LiveError.unauthorized }
-        return id
+        if state.accessRemoved {
+            return AccessRemovedView().render()
+        }
+        return MonitorsLiveView(
+            monitors: state.monitors, organizationId: state.organizationId, canManage: state.canManage, modal: state.modal
+        ).render()
     }
 
     private static func history(_ context: MonitorsContext) async throws -> [MonitorHistory] {
         try await context.history(since: .now.addingTimeInterval(-3600))
+    }
+
+    private static func refresh(_ state: State, as member: Member, _ conn: Connection) async throws -> State {
+        var next = state
+        next.canManage = member.can(.manageMonitors)
+        next.monitors = try await history(MonitorsContext(member: member, repo: conn.repo()))
+        return next
     }
 }

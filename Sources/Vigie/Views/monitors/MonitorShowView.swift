@@ -78,4 +78,15 @@ struct MonitorShowView {
     func lasted(_ incident: Incident) -> String {
         incident.endedAt.map { incident.startedAt.elapsed(until: $0) } ?? "Ongoing"
     }
+
+    static func load(_ id: UUID, _ monitors: MonitorsContext) async throws -> MonitorShowView {
+        let monitor = try await monitors.get(id)
+        let since = Date.now.addingTimeInterval(-24 * 3600)
+        return try await MonitorShowView(
+            monitor: monitor, incidents: monitors.incidents(of: monitor),
+            checks: monitors.checks(of: monitor, since: since), since: since,
+            certificate: monitors.certificate(of: monitor),
+            canManage: monitors.member?.can(.manageMonitors) == true
+        )
+    }
 }

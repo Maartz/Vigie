@@ -6,48 +6,44 @@ struct MonitorLive: LivePage {
     struct State: Sendable {
         let organizationId: UUID
         let monitorId: UUID
-        var page: MonitorShowView
+        /// `nil` once the reader's membership has ended while the page was open.
+        var page: MonitorShowView?
     }
 
     func title(_ state: State) -> String? {
-        state.page.monitor.name
+        state.page?.monitor.name ?? "Access removed"
     }
 
-    func topics(_ conn: Connection, context _: LiveContext) throws -> [String] {
-        try [MonitorEvent.topic(Self.currentOrganizationId(conn))]
+    /// The monitor's own topic: the page follows the monitor's organization, which may not be
+    /// the one the reader works in, and `topics` can't look it up.
+    func topics(_: Connection, context: LiveContext) throws -> [String] {
+        try [MonitorEvent.topic(monitor: Self.monitorId(context))]
     }
 
     func mount(_ conn: Connection, context: LiveContext) async throws -> State {
-        guard let id = context.parameters["id"].flatMap(UUID.init(uuidString:)) else {
-            throw NexusHTTPError(.notFound, message: "No monitor here")
-        }
-        let organizationId = try Self.currentOrganizationId(conn)
-        return try await State(organizationId: organizationId, monitorId: id, page: Self.page(id, MonitorsContext(conn)))
+        let id = try Self.monitorId(context)
+        let monitors = try await MonitorsContext(conn, monitor: id)
+        return try await State(organizationId: monitors.organizationId, monitorId: id, page: MonitorShowView.load(id, monitors))
     }
 
     func handleInfo(_: MonitorEvent, state: State, conn: Connection) async throws -> State {
         var next = state
-        next.page = try await Self.page(state.monitorId, MonitorsContext(repo: conn.repo(), organizationId: state.organizationId))
+        guard let member = try await Member.of(conn, in: state.organizationId) else {
+            next.page = nil
+            return next
+        }
+        next.page = try await MonitorShowView.load(state.monitorId, MonitorsContext(member: member, repo: conn.repo()))
         return next
     }
 
     func render(_ state: State) -> ESWLiveRender {
-        state.page.render()
+        state.page?.render() ?? AccessRemovedView().render()
     }
 
-    /// The page's data, read again on each check, so the last 24 hours slide along.
-    private static func page(_ id: UUID, _ monitors: MonitorsContext) async throws -> MonitorShowView {
-        let monitor = try await monitors.get(id)
-        let since = Date.now.addingTimeInterval(-24 * 3600)
-        return try await MonitorShowView(
-            monitor: monitor, incidents: monitors.incidents(of: monitor),
-            checks: monitors.checks(of: monitor, since: since), since: since,
-            certificate: monitors.certificate(of: monitor)
-        )
-    }
-
-    private static func currentOrganizationId(_ conn: Connection) throws -> UUID {
-        guard conn.authenticatedUserID != nil, let id = conn.currentOrganizationID else { throw LiveError.unauthorized }
+    private static func monitorId(_ context: LiveContext) throws -> UUID {
+        guard let id = context.parameters["id"].flatMap(UUID.init(uuidString:)) else {
+            throw NexusHTTPError(.notFound, message: "No monitor here")
+        }
         return id
     }
 }

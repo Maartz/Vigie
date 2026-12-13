@@ -2,7 +2,7 @@
 
 import Roost
 
-/// The new and edit pages' form. A new monitor picks its type; CSS then shows the URL for an
+/// The new and edit pages' form, also in the list's modals. A new monitor picks its type; CSS then shows the URL for an
 /// HTTP check or the period for a heartbeat. An existing monitor keeps its type (`locked`).
 /// Every form sends `kind` and `url`, even hidden: `Permitted` rejects a missing field that
 /// isn't optional (FRICTIONS #49).
@@ -22,7 +22,12 @@ struct MonitorForm: ESWComponent {
         }
     }
 
-    static func render(form: FormValues, action: String, method: String, submit: String, cancel: String, locked: Bool = false) -> ESWLiveRender {
+    /// `live` sends the form to the page's `validate` and `save` events, as in a modal, and
+    /// makes Cancel go back without loading a page.
+    static func render(
+        form: FormValues, action: String, method: String, submit: String, cancel: String, locked: Bool = false,
+        id: String? = nil, live: Bool = false
+    ) -> ESWLiveRender {
         let name = form[\Monitor.name]
         let kind = form[\Monitor.kind]
         let url = form[\Monitor.url]
@@ -31,8 +36,9 @@ struct MonitorForm: ESWComponent {
         let kinds = kinds
         let periods = periods
         let heartbeat = kind.value == "heartbeat"
+        let events = live ? ["esw-submit": "save", "esw-change": "validate", "esw-debounce": "300"] : [:]
         return #live("""
-        <.form action={action} method={method} class="form-stack">
+        <.form action={action} method={method} id={id} class="form-stack" attributes={events}>
             <div class="field"><.input field={name} label="Name" placeholder="Marketing site" /></div>
             <div class="field" :if={!locked}><.select field={kind} label="Type" options={kinds} selected="http" /></div>
             <input :if={locked} type="hidden" name="kind" value={kind.value}>
@@ -42,7 +48,8 @@ struct MonitorForm: ESWComponent {
             <div class="field"><.input field={webhook} label="Slack or Discord webhook (optional)" type="url" placeholder="https://hooks.slack.com/services/…" /></div>
             <div class="actions-row">
                 <.button primary>{submit}</.button>
-                <a class="btn" href={cancel}>Cancel</a>
+                <a :if={!live} class="btn" href={cancel}>Cancel</a>
+                <a :if={live} class="btn" href={cancel} esw-patch>Cancel</a>
             </div>
         </.form>
         """)

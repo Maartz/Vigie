@@ -8,6 +8,10 @@ struct Member: Sendable {
         membership.role
     }
 
+    var organizationId: UUID {
+        membership.organizationId
+    }
+
     func can(_ permission: Permission) -> Bool {
         role.can(permission)
     }

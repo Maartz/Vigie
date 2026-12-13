@@ -51,7 +51,7 @@ func pingTokens() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let owner = try await makeUser("cron@vigie.test", in: repo)
         let changes = try FormValues(["name": "Backups", "kind": "heartbeat", "url": "", "periodMinutes": "60"]).decode(Monitor.editable)
-        let backups = try await MonitorsContext(repo: repo, organizationId: organization(of: owner, in: repo)).create(changes)
+        let backups = try await monitors(of: owner, in: repo).create(changes)
         let site = try await makeMonitor("Site", for: owner, in: repo)
         #expect(backups.isHeartbeat)
         #expect(backups.periodMinutes == 60)

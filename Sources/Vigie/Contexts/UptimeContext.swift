@@ -50,7 +50,7 @@ struct UptimeContext {
                 webhookText: "\(current.name) is \(status): \(current.target)"
             )
         }
-        await vigiePubSub.broadcast(MonitorEvent.checked, to: MonitorEvent.topic(monitor.organizationId))
+        await MonitorEvent.broadcast(for: monitor)
         try await MonitorAlert.deliverPending(for: id, repo: repo, mailer: mailer, jobs: jobs)
     }
 

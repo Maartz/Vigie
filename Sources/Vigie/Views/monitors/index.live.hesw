@@ -4,28 +4,27 @@
             <h1>Monitors</h1>
             <p>{subtitle}</p>
         </div>
-        <div class="summary" :if={!monitors.isEmpty}>
-            <span class="pill up"><span class="dot"></span>{upCount} up</span>
-            <span class="pill down" :if={!down.isEmpty}><span class="dot"></span>{down.count} down</span>
-            <span class="pill mono" :if={averageLatency != nil}>{averageLatency ?? ""}</span>
+        <div class="header-actions">
+            <div class="summary" :if={!monitors.isEmpty}>
+                <span class="pill up"><span class="dot"></span>{upCount} up</span>
+                <span class="pill down" :if={!down.isEmpty}><span class="dot"></span>{down.count} down</span>
+                <span class="pill mono" :if={averageLatency != nil}>{averageLatency ?? ""}</span>
+            </div>
+            <a class="btn primary" :if={canManage} href="/monitors?new" esw-patch>New monitor</a>
         </div>
     </div>
 
     <div :for={item in down} :key={item.monitor.id} class="alert" role="alert">
         <.icon name="alert" />
         <p><strong>{item.monitor.name} is down</strong> {since(item)}</p>
-        <a href={"/monitors/\(item.monitor.id)"}>View monitor</a>
+        <a href={"/monitors?peek=\(item.monitor.id)"} esw-patch>View monitor</a>
     </div>
 
-    <.card :if={canManage}>
-        <.form action="/monitors" method="post" id="new-monitor" class="form-row" attributes={["esw-submit": "save", "esw-change": "validate", "esw-debounce": "300"]}>
-            <div class="field"><.input field={form[\Monitor.name]} label="Name" placeholder="Marketing site" /></div>
-            <div class="field"><.select field={form[\Monitor.kind]} label="Type" options={MonitorForm.kinds} selected="http" /></div>
-            <div class="field wide http-only"><.input field={form[\Monitor.url]} label="URL" type="url" placeholder="https://example.com" /></div>
-            <div class="field wide heartbeat-only"><.select field={form[\Monitor.periodMinutes]} label="Expect a ping" options={MonitorForm.periods} selected="60" /></div>
-            <.button primary>Add monitor</.button>
-        </.form>
-    </.card>
+    <section class="card empty" :if={monitors.isEmpty}>
+        <h2>Nothing watched yet</h2>
+        <p class="muted">Add a site Vigie checks every minute, or a heartbeat your cron job pings.</p>
+        <a class="btn primary" :if={canManage} href="/monitors?new" esw-patch>New monitor</a>
+    </section>
 
     <section class="card flush" :if={!monitors.isEmpty}>
         <table class="table">
@@ -43,19 +42,25 @@
                 <tr :for={item in monitors} :key={item.monitor.id} id={"monitor-\(item.monitor.id)"}>
                     <td><.status-pill status={item.monitor.lastStatus} small /></td>
                     <th scope="row">
-                        <div class="monitor-name"><strong>{item.monitor.name}</strong><span>{item.monitor.target}</span></div>
+                        <div class="monitor-name"><a href={"/monitors?peek=\(item.monitor.id)"} esw-patch><strong>{item.monitor.name}</strong></a><span>{item.monitor.target}</span></div>
                     </th>
                     <td><.uptime-bars checks={item.checks} /></td>
                     <td class="num">{item.uptimeText}</td>
                     <td class="num muted">{latency(item)}</td>
                     <td class="num">
                         <div class="actions">
-                            <a class="btn icon" href={"/monitors/\(item.monitor.id)"} aria-label={"View \(item.monitor.name)"}><.icon name="eye" /></a>
-                            <a class="btn icon" :if={canManage} href={"/monitors/\(item.monitor.id)/edit"} aria-label={"Edit \(item.monitor.name)"}><.icon name="pencil" /></a>
-                            <.form :if={canManage} action={"/monitors/\(item.monitor.id)"} method="delete" id={"delete-monitor-\(item.monitor.id)"} attributes={["esw-submit": "delete"]}>
-                                <input type="hidden" name="id" value={item.monitor.id}>
-                                <button class="btn icon" type="submit" aria-label={"Delete \(item.monitor.name)"}><.icon name="trash" /></button>
-                            </.form>
+                            <a class="btn icon" href={"/monitors?peek=\(item.monitor.id)"} esw-patch aria-label={"View \(item.monitor.name)"}><.icon name="eye" /></a>
+                            <a class="btn icon" :if={canManage} href={"/monitors?edit=\(item.monitor.id)"} esw-patch aria-label={"Edit \(item.monitor.name)"}><.icon name="pencil" /></a>
+                            <button class="btn icon" :if={canManage} type="button" commandfor={"delete-dialog-\(item.monitor.id)"} command="show-modal" aria-label={"Delete \(item.monitor.name)"}><.icon name="trash" /></button>
+                            <dialog :if={canManage} class="modal" id={"delete-dialog-\(item.monitor.id)"} aria-labelledby={"delete-title-\(item.monitor.id)"}>
+                                <h2 id={"delete-title-\(item.monitor.id)"}>Delete {item.monitor.name}?</h2>
+                                <p class="muted">Its checks, incidents and certificate go with it. This can't be undone.</p>
+                                <.form action={"/monitors/\(item.monitor.id)"} method="delete" id={"delete-monitor-\(item.monitor.id)"} class="modal-actions" attributes={["esw-submit": "delete"]}>
+                                    <input type="hidden" name="id" value={item.monitor.id}>
+                                    <button class="btn" type="button" commandfor={"delete-dialog-\(item.monitor.id)"} command="close">Cancel</button>
+                                    <button class="btn danger" type="submit">Delete monitor</button>
+                                </.form>
+                            </dialog>
                         </div>
                     </td>
                 </tr>
@@ -70,4 +75,10 @@
         </div>
         <a class="btn" href={"/status/\(organizationId)"}>Open it</a>
     </section>
+
+    <.modal :if={modal != nil} id="monitors-modal" title={modalTitle} close="/monitors" expand={modalExpand} wide={!peeked.isEmpty}>
+        <.monitor-form :if={newForm != nil} form={newForm ?? FormValues([:])} action="/monitors" method="post" submit="Add monitor" cancel="/monitors" id="new-monitor" live />
+        <.monitor-form :if={editing != nil} form={editForm} action={"/monitors/\(editing?.id.uuidString ?? "")"} method="put" submit="Save changes" cancel={"/monitors?peek=\(editing?.id.uuidString ?? "")"} locked id="edit-monitor" live />
+        <.monitor-peek :for={page in peeked} :key={page.monitor.id} page={page} manage={canManage} />
+    </.modal>
 </main>

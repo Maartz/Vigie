@@ -70,7 +70,7 @@ struct CertificatesContext {
                 webhookText: "\(current.name)'s certificate \(phrase): \(current.url)"
             )
         }
-        await vigiePubSub.broadcast(MonitorEvent.checked, to: MonitorEvent.topic(monitor.organizationId))
+        await MonitorEvent.broadcast(for: monitor)
         try await MonitorAlert.deliverPending(for: id, repo: repo, mailer: mailer, jobs: jobs)
     }
 

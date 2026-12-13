@@ -58,6 +58,8 @@ struct Icon: ESWComponent {
         "pencil": "M4 20h4L19 9l-4-4L4 16v4z",
         "trash": "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
         "alert": "M12 3 2 21h20L12 3zM12 10v5M12 18h.01",
+        "expand": "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7",
+        "x": "M18 6 6 18M6 6l12 12",
     ]
 
     static func render(name: String) -> ESWLiveRender {

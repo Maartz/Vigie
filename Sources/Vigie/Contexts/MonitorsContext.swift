@@ -3,22 +3,35 @@ import Roost
 /// Domain operations depend on a repository, including a transaction repository in tests.
 struct MonitorsContext: ResourceContext {
     static let permitted = Monitor.editable
+    let organizationId: UUID
+    let member: Member?
     let monitors: ScopedRepo<Monitor, UUID>
 
     init(repo: any Repo, organizationId: UUID) {
+        self.organizationId = organizationId
+        member = nil
         monitors = repo.scoped(\Monitor.organizationId, to: organizationId)
     }
 
-    init(_ conn: Connection) throws {
-        guard conn.authenticatedUserID != nil else {
-            throw NexusHTTPError(.unauthorized, message: "Sign in first")
-        }
+    init(member: Member, repo: any Repo) {
+        organizationId = member.organizationId
+        self.member = member
+        monitors = repo.scoped(\Monitor.organizationId, to: member.organizationId)
+    }
 
-        guard let organizationId = conn.currentOrganizationID else {
-            throw NexusHTTPError(.forbidden, message: "You're not a member of any organization")
-        }
+    init(_ conn: Connection) async throws {
+        try await self.init(conn, monitor: conn.params["id"].flatMap(UUID.init(uuidString:)))
+    }
 
-        self.init(repo: conn.repo(), organizationId: organizationId)
+    init(_ conn: Connection, monitor id: UUID?) async throws {
+        let repo = conn.repo()
+        if let id, let monitor = try await repo.get(Monitor.self, id: id),
+           let member = try await Member.of(conn, in: monitor.organizationId)
+        {
+            self.init(member: member, repo: repo)
+        } else {
+            try await self.init(member: Member.current(conn), repo: repo)
+        }
     }
 
     func list() async throws -> [Monitor] {
@@ -30,15 +43,18 @@ struct MonitorsContext: ResourceContext {
     }
 
     func create(_ changes: Changes<Monitor>) async throws -> Monitor {
-        try await monitors.insert(Monitor.validate(changes.setting(\.pingToken, to: Monitor.newPingToken())))
+        try authorize(.manageMonitors)
+        return try await monitors.insert(Monitor.validate(changes.setting(\.pingToken, to: Monitor.newPingToken())))
     }
 
     func update(_ id: UUID, with changes: Changes<Monitor>) async throws -> Monitor {
-        try await monitors.update(id, Monitor.validate(changes))
+        try authorize(.manageMonitors)
+        return try await monitors.update(id, Monitor.validate(changes))
     }
 
     func delete(_ id: UUID) async throws {
-        try await monitors.delete(id)
+        try authorize(.manageMonitors)
+        return try await monitors.delete(id)
     }
 
     func incidents(of monitor: Monitor, limit: Int = 10) async throws -> [Incident] {
@@ -69,6 +85,12 @@ struct MonitorsContext: ResourceContext {
 
         let byMonitor = Dictionary(grouping: checks, by: \.monitorId)
         return monitors.map { MonitorHistory(monitor: $0, checks: byMonitor[$0.id] ?? []) }
+    }
+
+    func authorize(_ permission: Permission) throws {
+        guard member?.can(permission) == true else {
+            throw NexusHTTPError(.forbidden, message: "Your role doesn't allow this")
+        }
     }
 }
 
@@ -114,6 +136,15 @@ enum MonitorEvent: Codable, Sendable {
 
     static func topic(_ organizationId: UUID) -> String {
         "monitors:\(organizationId)"
+    }
+
+    static func topic(monitor id: UUID) -> String {
+        "monitor:\(id)"
+    }
+
+    static func broadcast(_ event: MonitorEvent = .checked, for monitor: Monitor) async {
+        await vigiePubSub.broadcast(event, to: topic(monitor.organizationId))
+        await vigiePubSub.broadcast(event, to: topic(monitor: monitor.id))
     }
 }
 

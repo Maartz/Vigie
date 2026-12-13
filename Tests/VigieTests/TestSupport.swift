@@ -10,17 +10,27 @@ func makeUser(_ email: String, in repo: any Repo) async throws -> User {
     return try await repo.insert(user)
 }
 
-/// Creates the monitor the way the app does: through the context of the owner's organization.
+/// Creates the monitor the way the app does: through the owner's context.
 func makeMonitor(_ name: String, for owner: User, in repo: any Repo) async throws -> Monitor {
     let changes = try FormValues(["name": name, "kind": "http", "url": "http://127.0.0.1:9"]).decode(Monitor.editable)
-    return try await MonitorsContext(repo: repo, organizationId: organization(of: owner, in: repo)).create(changes)
+    return try await monitors(of: owner, in: repo).create(changes)
+}
+
+/// The context the user's pages use: their organization's monitors, with their role there.
+func monitors(of user: User, in repo: any Repo) async throws -> MonitorsContext {
+    try await MonitorsContext(member: member(user, in: repo), repo: repo)
+}
+
+/// The user acting in their organization, the one `organization(of:in:)` gives.
+func member(_ user: User, in repo: any Repo) async throws -> Member {
+    try #require(try await Member.of(user, in: organization(of: user, in: repo), repo: repo))
 }
 
 /// The organization a test user works in, created on first use with them as its responder,
 /// so they get its alerts.
 func organization(of user: User, in repo: any Repo) async throws -> UUID {
-    if let membership = try await OrganizationsContext(repo: repo).firstActiveMembership(of: user.id) {
-        return membership.organizationId
+    if let first = try await OrganizationsContext(repo: repo).organizations(of: user.id).first {
+        return first.id
     }
     var organization = Organization()
     organization.name = user.email

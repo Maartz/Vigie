@@ -1,0 +1,104 @@
+// swiftformat: disable unusedArguments
+
+import Roost
+
+/// A dialog over the page. The `Modal` hook in `Public/js/hooks.js` opens it as a modal;
+/// its close link takes the modal out of the URL, and `expand` opens the same thing as a
+/// full page. A click outside closes it too, where the browser supports `closedby`. Keep `id` the same for every modal of a page, so that going from one to the
+/// next keeps it open.
+struct Modal: ESWComponent {
+    static func render(
+        id: String, title: String, close: String, expand: String? = nil, wide: Bool = false, content: ESWLiveRender = .empty
+    ) -> ESWLiveRender {
+        let classes = wide ? "modal wide" : "modal"
+        let titleId = "\(id)-title"
+        let expandPath = expand ?? ""
+        let canExpand = expand != nil
+        return #live("""
+        <dialog class={classes} id={id} esw-hook="Modal" closedby="any" aria-labelledby={titleId}>
+            <header class="modal-header">
+                <h2 id={titleId}>{title}</h2>
+                <a :if={canExpand} class="btn icon" href={expandPath} esw-navigate aria-label="Open full page" title="Open full page"><.icon name="expand" /></a>
+                <a class="btn icon" href={close} esw-patch aria-label="Close" title="Close"><.icon name="x" /></a>
+            </header>
+            {content}
+        </dialog>
+        """)
+    }
+}
+
+/// What a monitor is doing: its last check, its latency or deadline, its certificate, its age.
+struct MonitorFacts: ESWComponent {
+    static func render(page: MonitorShowView) -> ESWLiveRender {
+        let monitor = page.monitor
+        let certificateClass = page.certificateSoon ? "soon" : ""
+        return #live("""
+        <dl class="facts">
+            <div><dt>Last check</dt><dd>{page.lastChecked}</dd></div>
+            <div :if={!monitor.isHeartbeat}><dt>Latency</dt><dd class="mono">{page.latency}</dd></div>
+            <div :if={monitor.isHeartbeat}><dt>Down after</dt><dd>{page.lateAfter} of silence</dd></div>
+            <div :if={page.hasCertificate}><dt>Certificate</dt><dd class={certificateClass}>{page.certificateStatus}<span class="fact-note" :if={!page.certificateDate.isEmpty}>{page.certificateDate}</span></dd></div>
+            <div><dt>Watching since</dt><dd>{page.watchingSince}</dd></div>
+        </dl>
+        """)
+    }
+}
+
+/// A monitor's card over the list: what its page shows first. Those who manage monitors
+/// can edit it, or delete it after a confirmation.
+struct MonitorPeek: ESWComponent {
+    static func render(page: MonitorShowView, manage: Bool = false) -> ESWLiveRender {
+        let monitor = page.monitor
+        let incidents = Array(page.incidents.prefix(5))
+        let editPath = "/monitors?edit=\(monitor.id)"
+        let confirm = "peek-delete-\(monitor.id)"
+        let confirmTitle = "\(confirm)-title"
+        let deleteAction = "/monitors/\(monitor.id)"
+        let deleteForm = "peek-delete-form-\(monitor.id)"
+        let checks = page.checks
+        let since = page.since
+        return #live("""
+        <div class="peek">
+            <div class="peek-summary">
+                <p class="mono">{monitor.target}</p>
+                <.status-pill status={monitor.lastStatus} />
+            </div>
+            <.monitor-facts page={page} />
+            <section :if={!monitor.isHeartbeat}>
+                <div class="card-header">
+                    <h3>Latency, last 24 h</h3>
+                    <span class="muted mono">{page.latencySummary}</span>
+                </div>
+                <.latency-chart checks={checks} since={since} />
+            </section>
+            <section :if={monitor.isHeartbeat}>
+                <h3>Ping it from your cron job</h3>
+                <code>{page.pingCommand}</code>
+            </section>
+            <section>
+                <h3>Recent incidents</h3>
+                <p class="muted" :if={incidents.isEmpty}>No outage since you started watching.</p>
+                <ul class="incidents" :if={!incidents.isEmpty}>
+                    <li :for={incident in incidents} :key={incident.id}>
+                        <span>{page.started(incident)}</span>
+                        <span class={incident.endedAt == nil ? "mono ongoing" : "mono"}>{page.lasted(incident)}</span>
+                    </li>
+                </ul>
+            </section>
+            <div class="modal-actions" :if={manage}>
+                <button class="btn danger" type="button" commandfor={confirm} command="show-modal">Delete</button>
+                <a class="btn primary" href={editPath} esw-patch>Edit</a>
+            </div>
+            <dialog :if={manage} class="modal" id={confirm} aria-labelledby={confirmTitle}>
+                <h2 id={confirmTitle}>Delete {monitor.name}?</h2>
+                <p class="muted">Its checks, incidents and certificate go with it. This can't be undone.</p>
+                <.form action={deleteAction} method="delete" id={deleteForm} class="modal-actions" attributes={["esw-submit": "delete"]}>
+                    <input type="hidden" name="id" value={monitor.id}>
+                    <button class="btn" type="button" commandfor={confirm} command="close">Cancel</button>
+                    <button class="btn danger" type="submit">Delete monitor</button>
+                </.form>
+            </dialog>
+        </div>
+        """)
+    }
+}
