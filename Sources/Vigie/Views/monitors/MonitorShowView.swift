@@ -6,6 +6,8 @@ struct MonitorShowView {
     let incidents: [Incident]
     let checks: [Check]
     let since: Date
+    /// The last read of an https check's certificate.
+    var certificate: MonitorCertificate? = nil
 
     var badgePath: String {
         "/badge/\(monitor.id)"
@@ -43,6 +45,28 @@ struct MonitorShowView {
     var lateAfter: String {
         guard let deadline = monitor.deadline else { return "—" }
         return (monitor.lastCheckedAt ?? monitor.createdAt).elapsed(until: deadline)
+    }
+
+    var hasCertificate: Bool {
+        monitor.tlsEndpoint != nil
+    }
+
+    /// "Expires in 58 days", or why there's no date yet.
+    var certificateStatus: String {
+        guard let certificate else { return "Not read yet" }
+        guard let expiry = certificate.expiresAt else { return "Couldn't read it" }
+        let phrase = CertificatesContext.expiryPhrase(expiry, at: .now)
+        return phrase.prefix(1).uppercased() + phrase.dropFirst()
+    }
+
+    /// In its last 14 days, or already expired: the owner was warned.
+    var certificateSoon: Bool {
+        guard let expiry = certificate?.expiresAt else { return false }
+        return expiry.timeIntervalSinceNow <= CertificatesContext.warningWindow
+    }
+
+    var certificateDate: String {
+        certificate?.expiresAt?.formatted(date: .abbreviated, time: .omitted) ?? ""
     }
 
     func started(_ incident: Incident) -> String {

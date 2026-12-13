@@ -66,9 +66,9 @@ func monitorHistory() async throws {
         let ada = try await makeUser("ada@vigie.test", in: repo)
         let bob = try await makeUser("bob@vigie.test", in: repo)
         let site = try await makeMonitor("site", for: ada, in: repo)
-        try await CheckMonitorJob.record("up", latency: 42, for: site, repo: repo, mailer: TestDelivery())
-        try await CheckMonitorJob.record("down", for: site, repo: repo, mailer: TestDelivery())
-        try await CheckMonitorJob.record("up", latency: 7, for: makeMonitor("other", for: bob, in: repo), repo: repo, mailer: TestDelivery())
+        try await UptimeContext(repo: repo, mailer: TestDelivery()).record("up", latency: 42, for: site)
+        try await UptimeContext(repo: repo, mailer: TestDelivery()).record("down", for: site)
+        try await UptimeContext(repo: repo, mailer: TestDelivery()).record("up", latency: 7, for: makeMonitor("other", for: bob, in: repo))
 
         let history = try await MonitorsContext(repo: repo, userId: ada.id).history(since: .now.addingTimeInterval(-60))
         #expect(history.map(\.monitor.id) == [site.id])

@@ -175,6 +175,8 @@ input[aria-invalid="true"]:focus-visible, select[aria-invalid="true"]:focus-visi
 .crumbs a:hover { color: var(--text); }
 .facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 20px; }
 .facts dt { font-size: 13px; color: var(--muted); }
+.facts dd.soon { color: var(--down-text); font-weight: 600; }
+.fact-note { display: block; margin-top: 4px; font-size: 13px; font-weight: 400; color: var(--muted); }
 .facts dd { margin: 4px 0 0; font-size: 18px; font-weight: 600; }
 .badge-card, .ping-card { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
 /* Incidents: newest first, an ongoing one in red */

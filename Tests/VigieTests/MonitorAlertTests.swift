@@ -34,7 +34,7 @@ func retryMonitorMail(withoutCheck: Bool) async throws {
         let jobs = InMemoryJobQueue(runInline: false)
 
         await #expect(throws: (any Error).self) {
-            try await CheckMonitorJob.record("down", for: stale, repo: repo, mailer: mailer, jobs: jobs)
+            try await UptimeContext(repo: repo, mailer: mailer, jobs: jobs).record("down", for: stale)
         }
         #expect(await mailer.attempts == 1)
         let stored = try await repo.getOrFail(Monitor.self, id: stale.id)
@@ -43,9 +43,9 @@ func retryMonitorMail(withoutCheck: Bool) async throws {
         if withoutCheck {
             try await MonitorAlert.deliverPending(for: stored.id, repo: repo, mailer: mailer, jobs: jobs)
         } else {
-            try await CheckMonitorJob.record("down", for: stored, repo: repo, mailer: mailer, jobs: jobs)
+            try await UptimeContext(repo: repo, mailer: mailer, jobs: jobs).record("down", for: stored)
         }
-        try await CheckMonitorJob.record("down", for: stale, repo: repo, mailer: mailer, jobs: jobs)
+        try await UptimeContext(repo: repo, mailer: mailer, jobs: jobs).record("down", for: stale)
         try await MonitorAlert.deliverPending(for: stale.id, repo: repo, mailer: mailer, jobs: jobs)
 
         #expect(jobs.pending(SendWebhookJob.self).map(\.parameters.url) == ["https://hooks.example.test/alerts"])

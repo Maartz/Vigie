@@ -13,6 +13,7 @@
             <div><dt>Last check</dt><dd>{lastChecked}</dd></div>
             <div :if={!monitor.isHeartbeat}><dt>Latency</dt><dd class="mono">{latency}</dd></div>
             <div :if={monitor.isHeartbeat}><dt>Down after</dt><dd>{lateAfter} of silence</dd></div>
+            <div :if={hasCertificate}><dt>Certificate</dt><dd class={certificateSoon ? "soon" : ""}>{certificateStatus}<span class="fact-note" :if={!certificateDate.isEmpty}>{certificateDate}</span></dd></div>
             <div><dt>Watching since</dt><dd>{watchingSince}</dd></div>
         </dl>
     </section>

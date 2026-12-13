@@ -9,7 +9,7 @@ func badge() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let owner = try await makeUser("owner@vigie.test", in: repo)
         let blog = try await makeMonitor("Blog", for: owner, in: repo)
-        try await CheckMonitorJob.record("up", latency: 42, for: blog, repo: repo, mailer: TestDelivery())
+        try await UptimeContext(repo: repo, mailer: TestDelivery()).record("up", latency: 42, for: blog)
         let app = try await TestApp(Vigie.self, repository: repo)
 
         // No session: a README fetches it as anyone.

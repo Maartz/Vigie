@@ -16,7 +16,9 @@ extension MonitorAlert {
         for monitor: UUID? = nil, repo: any Repo, mailer: any MailDelivery, jobs: (any RoostJobQueue)?
     ) async throws {
         var pending = repo.query(MonitorAlert.self)
-        if let monitor { pending = pending.where { $0.monitorId == monitor } }
+        if let monitor {
+            pending = pending.where { $0.monitorId == monitor }
+        }
         let ids = try await pending.orderBy(\.id, .asc).select(\.id).all()
         var firstFailure: (any Error)?
         for id in ids {
@@ -38,7 +40,27 @@ extension MonitorAlert {
                 firstFailure = firstFailure ?? error
             }
         }
-        if let firstFailure { throw firstFailure }
+        if let firstFailure {
+            throw firstFailure
+        }
+    }
+
+    /// Queues the owner's email, and the webhook message when the monitor has a webhook and
+    /// a job queue can send it. `deliverPending` sends them once `tx` commits.
+    static func enqueue(
+        for monitor: Monitor, owner: User, webhooks: Bool, in tx: any Repo, subject: String, body: String, webhookText: String
+    ) async throws {
+        var alert = MonitorAlert()
+        alert.monitorId = monitor.id
+        alert.destination = owner.email
+        alert.subject = subject
+        alert.body = body
+        _ = try await tx.insert(alert)
+        guard let webhook = monitor.webhookUrl, webhooks else { return }
+        alert.destination = webhook
+        alert.subject = nil
+        alert.body = webhookText
+        _ = try await tx.insert(alert)
     }
 }
 

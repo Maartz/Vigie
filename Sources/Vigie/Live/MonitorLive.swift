@@ -41,7 +41,8 @@ struct MonitorLive: LivePage {
         let since = Date.now.addingTimeInterval(-24 * 3600)
         return try await MonitorShowView(
             monitor: monitor, incidents: monitors.incidents(of: monitor),
-            checks: monitors.checks(of: monitor, since: since), since: since
+            checks: monitors.checks(of: monitor, since: since), since: since,
+            certificate: monitors.certificate(of: monitor)
         )
     }
 

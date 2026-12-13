@@ -51,6 +51,10 @@ struct MonitorsContext: ResourceContext {
             .all()
     }
 
+    func certificate(of monitor: Monitor) async throws -> MonitorCertificate? {
+        try await monitors.repo.query(MonitorCertificate.self).where { $0.monitorId == monitor.id }.first()
+    }
+
     func history(since date: Date) async throws -> [MonitorHistory] {
         let monitors = try await list()
         let checks = try await self.monitors.repo.query(Check.self)

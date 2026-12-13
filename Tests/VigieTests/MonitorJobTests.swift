@@ -11,14 +11,14 @@ func statusChangeMails() async throws {
         let monitors = MonitorsContext(repo: repo, userId: owner.id)
         let id = try await makeMonitor("site", for: owner, in: repo).id
 
-        try await CheckMonitorJob.record("up", latency: 42, for: monitors.get(id), repo: repo, mailer: mailer)
+        try await UptimeContext(repo: repo, mailer: mailer).record("up", latency: 42, for: monitors.get(id))
         #expect(await mailer.sentEmails.isEmpty)
 
-        try await CheckMonitorJob.record("down", for: monitors.get(id), repo: repo, mailer: mailer)
+        try await UptimeContext(repo: repo, mailer: mailer).record("down", for: monitors.get(id))
         #expect(await mailer.sentEmails.map(\.subject) == ["site is down"])
         #expect(await mailer.sentEmails.map(\.to) == ["owner@vigie.test"])
 
-        try await CheckMonitorJob.record("down", for: monitors.get(id), repo: repo, mailer: mailer)
+        try await UptimeContext(repo: repo, mailer: mailer).record("down", for: monitors.get(id))
         #expect(await mailer.sentEmails.count == 1)
     }
 }
@@ -34,14 +34,14 @@ func incidents() async throws {
         }
 
         // Down from its very first check, and still down a minute later: one open incident.
-        try await CheckMonitorJob.record("down", for: monitors.get(id), repo: repo, mailer: TestDelivery())
-        try await CheckMonitorJob.record("down", for: monitors.get(id), repo: repo, mailer: TestDelivery())
+        try await UptimeContext(repo: repo, mailer: TestDelivery()).record("down", for: monitors.get(id))
+        try await UptimeContext(repo: repo, mailer: TestDelivery()).record("down", for: monitors.get(id))
         #expect(try await incidents().map { $0.endedAt == nil } == [true])
 
         // Back up: the incident closes. Down again: a second one opens.
-        try await CheckMonitorJob.record("up", latency: 42, for: monitors.get(id), repo: repo, mailer: TestDelivery())
-        try await CheckMonitorJob.record("up", latency: 42, for: monitors.get(id), repo: repo, mailer: TestDelivery())
-        try await CheckMonitorJob.record("down", for: monitors.get(id), repo: repo, mailer: TestDelivery())
+        try await UptimeContext(repo: repo, mailer: TestDelivery()).record("up", latency: 42, for: monitors.get(id))
+        try await UptimeContext(repo: repo, mailer: TestDelivery()).record("up", latency: 42, for: monitors.get(id))
+        try await UptimeContext(repo: repo, mailer: TestDelivery()).record("down", for: monitors.get(id))
         let both = try await incidents()
         #expect(both.map { $0.endedAt == nil } == [false, true])
         #expect(both.first.flatMap { $0.endedAt.map { $0 >= both[0].startedAt } } == true)
@@ -70,7 +70,7 @@ func pruneOldChecks() async throws {
         old.status = "up"
         old.createdAt = .now.addingTimeInterval(-8 * 86_400)
         _ = try await repo.insert(old)
-        try await CheckMonitorJob.record("up", latency: 42, for: site, repo: repo, mailer: TestDelivery())
+        try await UptimeContext(repo: repo, mailer: TestDelivery()).record("up", latency: 42, for: site)
 
         try await PruneChecksJob.prune(repo)
 

@@ -32,18 +32,20 @@ struct Vigie: RoostApp {
             AddWebhookUrlToMonitors()
             AddHeartbeatToMonitors()
             CreateMonitorAlerts()
+            CreateMonitorCertificates()
             // roost:migrations
         }
     }
 
     var jobs: (any RoostJobQueue)? {
-        JobQueue.postgres(CheckMonitorJob.self, SendWebhookJob.self)
+        JobQueue.postgres(CheckMonitorJob.self, SendWebhookJob.self, CheckCertificateJob.self)
     }
 
     var scheduledJobs: [ScheduledJobEntry] {
         [schedule(CheckAllMonitorsJob.self, parameters: .init(), cron: "* * * * *"),
          schedule(RetryMonitorAlertsJob.self, parameters: .init(), cron: "* * * * *"),
-         schedule(PruneChecksJob.self, parameters: .init(), cron: "0 3 * * *")]
+         schedule(PruneChecksJob.self, parameters: .init(), cron: "0 3 * * *"),
+         schedule(CheckAllCertificatesJob.self, parameters: .init(), cron: "* * * * *")]
     }
 
     var layout: HTMLLayout? {
