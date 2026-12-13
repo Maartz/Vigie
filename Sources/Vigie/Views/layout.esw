@@ -17,9 +17,28 @@
             </a>
             <nav class="nav-links">
                 <a href="/monitors" aria-current="<%= current("/monitors") %>">Monitors</a>
-                <a href="/status/<%= user.id %>" aria-current="<%= current("/status") %>">Status page</a>
+                <% if let organization { %>
+                <a href="/status/<%= organization.id %>" aria-current="<%= current("/status") %>">Status page</a>
+                <% } %>
             </nav>
             <span class="nav-spacer"></span>
+            <% if let organization { %>
+            <% if otherOrganizations.isEmpty { %>
+            <span class="org-name"><%= organization.name %></span>
+            <% } else { %>
+            <details class="org-switcher">
+                <summary><%= organization.name %></summary>
+                <div class="org-menu">
+                    <p class="muted small">Switch to</p>
+                    <% for other in otherOrganizations { %>
+                    <.form action={"/organizations/\(other.id)/current"} method="post">
+                        <button type="submit"><%= other.name %></button>
+                    </.form>
+                    <% } %>
+                </div>
+            </details>
+            <% } %>
+            <% } %>
             <span class="muted"><%= user.email %></span>
             <.form action="/auth/logout" method="delete">
                 <button class="btn small" type="submit">Log out</button>

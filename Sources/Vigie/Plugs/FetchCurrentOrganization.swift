@@ -4,17 +4,16 @@ func fetchCurrentOrganization() -> Plug {
     { conn in
         guard let userId = conn.authenticatedUserID.flatMap(UUID.init(uuidString:)) else { return conn }
 
-        let organizations = OrganizationsContext(repo: conn.repo())
-        if let current = conn.currentOrganizationID,
-           try await organizations.activeMembership(of: userId, in: current) != nil
-        {
+        let organizations = try await OrganizationsContext(repo: conn.repo()).organizations(of: userId)
+        let conn = conn.assign(MemberOrganizationsKey.self, value: organizations)
+        if let current = conn.currentOrganizationID, organizations.contains(where: { $0.id == current }) {
             return conn
         }
 
-        guard let membership = try await organizations.firstActiveMembership(of: userId) else {
+        guard let first = organizations.first else {
             return conn.deleteSessionValue(OrganizationsContext.sessionKey)
         }
 
-        return conn.putSessionValue(OrganizationsContext.sessionKey, membership.organizationId.uuidString)
+        return conn.putSessionValue(OrganizationsContext.sessionKey, first.id.uuidString)
     }
 }

@@ -22,9 +22,18 @@ struct OrganizationsContext {
             .where { $0.userId == userId && $0.organizationId == organizationId && $0.deactivatedAt.isNull() }.first()
     }
 
-    func firstActiveMembership(of userId: UUID) async throws -> Membership? {
-        try await repo.query(Membership.self)
-            .where { $0.userId == userId && $0.deactivatedAt.isNull() }.orderBy(\.createdAt, .asc).first()
+    func organizations(of userId: UUID) async throws -> [Organization] {
+        let memberships = try await repo.query(Membership.self)
+            .where { $0.userId == userId && $0.deactivatedAt.isNull() }
+            .orderBy(\.createdAt, .asc)
+            .all()
+
+        guard !memberships.isEmpty else { return [] }
+        let organizations = try await repo.query(Organization.self)
+            .where { $0.id.in(memberships.map(\.organizationId)) }
+            .all()
+
+        return memberships.compactMap { membership in organizations.first { $0.id == membership.organizationId }}
     }
 
     func responderEmails(of organizationId: UUID) async throws -> [String] {
@@ -38,8 +47,16 @@ struct OrganizationsContext {
     }
 }
 
+enum MemberOrganizationsKey: AssignKey {
+    typealias Value = [Organization]
+}
+
 extension Connection {
     var currentOrganizationID: UUID? {
         (sessionValue(OrganizationsContext.sessionKey) as? String).flatMap(UUID.init(uuidString:))
+    }
+
+    var memberOrganizations: [Organization] {
+        self[MemberOrganizationsKey.self] ?? []
     }
 }

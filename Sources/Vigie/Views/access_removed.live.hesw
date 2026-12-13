@@ -1,0 +1,7 @@
+<main class="container narrow">
+    <section class="card access-removed" role="alert">
+        <h1>Access removed</h1>
+        <p class="muted">Your membership of this organization has ended, so this page no longer shows its monitors. If you think it's a mistake, ask one of its admins.</p>
+        <a class="btn" href="/monitors">Back to your monitors</a>
+    </section>
+</main>

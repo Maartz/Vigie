@@ -17,7 +17,7 @@
         <a href={"/monitors/\(item.monitor.id)"}>View monitor</a>
     </div>
 
-    <.card>
+    <.card :if={canManage}>
         <.form action="/monitors" method="post" id="new-monitor" class="form-row" attributes={["esw-submit": "save", "esw-change": "validate", "esw-debounce": "300"]}>
             <div class="field"><.input field={form[\Monitor.name]} label="Name" placeholder="Marketing site" /></div>
             <div class="field"><.select field={form[\Monitor.kind]} label="Type" options={MonitorForm.kinds} selected="http" /></div>
@@ -51,8 +51,8 @@
                     <td class="num">
                         <div class="actions">
                             <a class="btn icon" href={"/monitors/\(item.monitor.id)"} aria-label={"View \(item.monitor.name)"}><.icon name="eye" /></a>
-                            <a class="btn icon" href={"/monitors/\(item.monitor.id)/edit"} aria-label={"Edit \(item.monitor.name)"}><.icon name="pencil" /></a>
-                            <.form action={"/monitors/\(item.monitor.id)"} method="delete" id={"delete-monitor-\(item.monitor.id)"} attributes={["esw-submit": "delete"]}>
+                            <a class="btn icon" :if={canManage} href={"/monitors/\(item.monitor.id)/edit"} aria-label={"Edit \(item.monitor.name)"}><.icon name="pencil" /></a>
+                            <.form :if={canManage} action={"/monitors/\(item.monitor.id)"} method="delete" id={"delete-monitor-\(item.monitor.id)"} attributes={["esw-submit": "delete"]}>
                                 <input type="hidden" name="id" value={item.monitor.id}>
                                 <button class="btn icon" type="submit" aria-label={"Delete \(item.monitor.name)"}><.icon name="trash" /></button>
                             </.form>
@@ -65,8 +65,8 @@
 
     <section class="card share">
         <div>
-            <h2>Your public status page</h2>
-            <p class="muted">Anyone with the link sees your monitors live. No account needed.</p>
+            <h2>Your organization's public status page</h2>
+            <p class="muted">Anyone with the link sees these monitors live. No account needed.</p>
         </div>
         <a class="btn" href={"/status/\(organizationId)"}>Open it</a>
     </section>

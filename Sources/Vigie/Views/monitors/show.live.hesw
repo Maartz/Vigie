@@ -49,7 +49,7 @@
         <code>{badgeMarkdown}</code>
     </section>
 
-    <div class="actions-row">
+    <div class="actions-row" :if={canManage}>
         <a class="btn" href={"/monitors/\(monitor.id)/edit"}>Edit</a>
         <.form action={"/monitors/\(monitor.id)"} method="delete" id="delete-monitor">
             <button class="btn danger" type="submit">Delete monitor</button>

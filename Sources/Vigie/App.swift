@@ -66,6 +66,15 @@ struct Vigie: RoostApp {
             resources("/monitors", MonitorController.self)
             live("/monitors", MonitorsLive(), title: "Monitors")
             live("/monitors/:id", MonitorLive(), title: "Monitor")
+            POST("/organizations/:id/current") { conn in
+                guard let id = conn.params["id"].flatMap(UUID.init(uuidString:)),
+                      try await Member.of(conn, in: id) != nil
+                else {
+                    throw NexusHTTPError(.notFound, message: "No organization here")
+                }
+
+                return conn.putSessionValue(OrganizationsContext.sessionKey, id.uuidString).redirect(to: "/monitors")
+            }
         }
         live("/status/:id", StatusLive(), title: "Status")
         GET("/", PageController.self, .home)

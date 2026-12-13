@@ -8,6 +8,8 @@ struct MonitorShowView {
     let since: Date
     /// The last read of an https check's certificate.
     var certificate: MonitorCertificate? = nil
+    /// Admins and responders change monitors; observers only read.
+    var canManage = false
 
     var badgePath: String {
         "/badge/\(monitor.id)"

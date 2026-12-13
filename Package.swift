@@ -9,12 +9,12 @@ let frameworkPath = ProcessInfo.processInfo.environment["ROOST_FRAMEWORK_PATH"]
     ?? ecosystem.map { "\($0)/Roost" }
 let frameworkDependency: Package.Dependency = frameworkPath.map {
     .package(name: "swift-roost", path: $0)
-} ?? .package(url: "https://github.com/roost-framework/swift-roost.git", from: "3.6.0")
+} ?? .package(url: "https://github.com/roost-framework/swift-roost.git", from: "4.0.0")
 let eswPath = ProcessInfo.processInfo.environment["ROOST_ESW_PATH"]
     ?? ecosystem.map { "\($0)/esw" }
 let eswDependency: Package.Dependency = eswPath.map {
     .package(name: "esw", path: $0)
-} ?? .package(url: "https://github.com/roost-framework/ESW.git", from: "1.15.0")
+} ?? .package(url: "https://github.com/roost-framework/ESW.git", from: "1.16.0")
 
 let package = Package(
     name: "Vigie",

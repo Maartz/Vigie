@@ -5,6 +5,8 @@ struct MonitorsLiveView {
     let monitors: [MonitorHistory]
     let form: FormValues
     let organizationId: UUID
+    /// Admins and responders change monitors; observers only read.
+    var canManage = false
 
     var down: [MonitorHistory] {
         monitors.filter { $0.monitor.lastStatus == "down" }
