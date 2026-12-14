@@ -10,6 +10,10 @@ enum OrganizationModal: Sendable {
     case invite(FormValues)
     case revoke(Invitation)
     case escalation(FormValues)
+    case newToken(FormValues)
+    /// The token just created, whose secret shows this once.
+    case tokenCreated(name: String, secret: String)
+    case revokeToken(ApiToken)
 
     /// The modal of `location`, or nil when it opens none for this reader.
     init?(_ location: LiveLocation, page: OrganizationView) {
@@ -32,6 +36,12 @@ enum OrganizationModal: Sendable {
             self = .rename(FormValues(["name": page.organization.name]))
         } else if location.query["escalation"] != nil {
             self = .escalation(FormValues(["minutes": page.organization.escalationMinutes.map(String.init) ?? "off"]))
+        } else if location.query["token"] != nil {
+            self = .newToken(FormValues(["access": ApiToken.Access.read.rawValue]))
+        } else if let row = location.value("revoke-token").flatMap(UUID.init(uuidString:)).flatMap({ id in
+            page.tokens.first { $0.token.id == id }
+        }) {
+            self = .revokeToken(row.token)
         } else if let target = member("role"), target.membership.isActive {
             self = .role(target, FormValues(["role": target.role.rawValue, "external": target.membership.external ? "true" : ""]))
         } else if let target = member("deactivate"), target.membership.isActive {
@@ -47,15 +57,15 @@ enum OrganizationModal: Sendable {
     var target: Member? {
         switch self {
         case let .role(member, _), let .deactivate(member, _), let .reactivate(member, _): member
-        case .rename, .newOrganization, .invite, .revoke, .escalation: nil
+        case .rename, .newOrganization, .invite, .revoke, .escalation, .newToken, .tokenCreated, .revokeToken: nil
         }
     }
 
     var form: FormValues {
         switch self {
         case let .rename(form), let .role(_, form), let .deactivate(_, form), let .reactivate(_, form), let .invite(form),
-             let .escalation(form): form
-        case .newOrganization, .revoke: FormValues([:])
+             let .escalation(form), let .newToken(form): form
+        case .newOrganization, .revoke, .tokenCreated, .revokeToken: FormValues([:])
         }
     }
 
@@ -63,7 +73,8 @@ enum OrganizationModal: Sendable {
     func with(_ form: FormValues) -> OrganizationModal {
         switch self {
         case .rename: .rename(form)
-        case .newOrganization, .revoke: self
+        case .newOrganization, .revoke, .tokenCreated, .revokeToken: self
+        case .newToken: .newToken(form)
         case .invite: .invite(form)
         case .escalation: .escalation(form)
         case let .role(member, _): .role(member, form)
@@ -79,6 +90,9 @@ enum OrganizationModal: Sendable {
         guard page.canManage else { return nil }
         if case let .revoke(invitation) = self {
             return page.invitations.first { $0.id == invitation.id }.map(OrganizationModal.revoke)
+        }
+        if case let .revokeToken(token) = self {
+            return page.tokens.first { $0.token.id == token.id }.map { .revokeToken($0.token) }
         }
         guard let target else { return self }
         guard let fresh = page.members.first(where: { $0.membership.id == target.membership.id }) else { return nil }
@@ -104,6 +118,8 @@ struct OrganizationView {
     var invitations: [Invitation] = []
     /// Nobody receives the organization's alerts.
     var noResponder = false
+    /// The live API tokens, which only admins see.
+    var tokens: [TokenRow] = []
     var modal: OrganizationModal? = nil
     /// What the last action did, such as sending an invitation.
     var notice: String? = nil
@@ -136,6 +152,9 @@ struct OrganizationView {
         case .invite?: "Invite a member"
         case let .revoke(invitation)?: "Revoke the invitation to \(invitation.email)?"
         case .escalation?: "Escalation"
+        case .newToken?: "New API token"
+        case let .tokenCreated(name, _)?: "Token “\(name)” created"
+        case let .revokeToken(token)?: "Revoke the token “\(token.name)”?"
         case nil: ""
         }
     }
@@ -171,6 +190,32 @@ struct OrganizationView {
     var settingEscalation: Bool {
         if case .escalation? = modal { true } else { false }
     }
+
+    var creatingToken: Bool {
+        if case .newToken? = modal { true } else { false }
+    }
+
+    var revokingToken: Bool {
+        if case .revokeToken? = modal { true } else { false }
+    }
+
+    /// The secret of the token just created, shown once.
+    var createdSecret: String? {
+        if case let .tokenCreated(_, secret)? = modal { secret } else { nil }
+    }
+
+    static let accessOptions = ApiToken.Access.allCases.map { (value: $0.rawValue, label: $0.name) }
+
+    /// The origin the API answers on, for the examples.
+    var apiBase: String {
+        (try? Roost.url("/api/v1")) ?? "/api/v1"
+    }
+
+    var curlExample: String {
+        "curl -H \"Authorization: Bearer vig_…\" \(apiBase)/monitors"
+    }
+
+    let maintenanceExample = #"{"minutes": 30, "reason": "Deploy"}"#
 
     static let escalationOptions = Organization.escalationChoices.map { (value: String($0), label: "\($0) minutes") }
         + [(value: "off", label: "Never")]
@@ -209,5 +254,24 @@ struct OrganizationView {
 
     func isMe(_ member: Member) -> Bool {
         member.user.id == me.user.id
+    }
+}
+
+/// A live API token on the organization page.
+struct TokenRow: Sendable {
+    let token: ApiToken
+    let creator: String
+
+    var access: String {
+        token.access.name
+    }
+
+    /// "Used 3 min ago", or "Never used".
+    var usage: String {
+        token.lastUsedAt.map { "Used \($0.elapsed) ago" } ?? "Never used"
+    }
+
+    var created: String {
+        "By \(creator), \(token.createdAt.formatted(date: .abbreviated, time: .omitted))"
     }
 }

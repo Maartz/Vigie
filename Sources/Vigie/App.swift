@@ -62,7 +62,8 @@ struct Vigie: RoostApp {
     }
 
     var plugs: [Plug] {
-        [requestId(), roost_requestLogger(), roost_staticFiles()] + browserPlugs() + [
+        // browserPlugs(), without CSRF for /api/, whose clients send a token, not a cookie.
+        [requestId(), roost_requestLogger(), roost_staticFiles()] + API.browserPlugs() + [
             fetchCurrentUser(), fetchCurrentOrganization(),
             // roost:plugs
         ]
@@ -72,6 +73,7 @@ struct Vigie: RoostApp {
     @RouteBuilder var routes: [Route] {
         scope("/auth") { authRoutes() }
         scope("/", through: [requireAuth()]) { appRoutes() }
+        apiRoutes()
         publicRoutes()
     }
 }

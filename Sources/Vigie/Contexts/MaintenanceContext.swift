@@ -13,6 +13,8 @@ struct MaintenanceContext: Sendable {
     static let slack: TimeInterval = 10 * 60
     let member: Member
     let repo: any Repo
+    /// What acts for the member, such as an API token, for the audit log.
+    var via: String? = nil
 
     /// The window running now for `monitor`, if any.
     static func active(for monitor: UUID, at now: Date = .now, in repo: any Repo) async throws -> MaintenanceWindow? {
@@ -70,6 +72,7 @@ struct MaintenanceContext: Sendable {
         let end = start.addingTimeInterval(TimeInterval(minutes * 60))
         let organizationId = member.organizationId
         let user = member.user
+        let via = via
         let (window, monitor) = try await repo.atomically { tx in
             // Locked: two people scheduling at once each see the other's window.
             guard let monitor = try await tx.query(Monitor.self)
@@ -91,7 +94,7 @@ struct MaintenanceContext: Sendable {
             window.createdBy = user.id
             let saved = try await tx.insert(window)
             try await AuditLog.record(
-                "maintenance.scheduled", by: user, organization: organizationId, subject: ("monitor", monitorId.uuidString),
+                "maintenance.scheduled", by: user, via: via, organization: organizationId, subject: ("monitor", monitorId.uuidString),
                 details: ["monitor": monitor.name, "window": Self.span(start, end)], reason: reason, in: tx
             )
             return (saved, monitor)
@@ -106,6 +109,7 @@ struct MaintenanceContext: Sendable {
         try authorize()
         let organizationId = member.organizationId
         let user = member.user
+        let via = via
         let monitor = try await repo.atomically { tx in
             guard let window = try await tx.query(MaintenanceWindow.self).where({ $0.id == windowId }).lock(.update).first(),
                   let monitor = try await tx.get(Monitor.self, id: window.monitorId),
@@ -118,7 +122,7 @@ struct MaintenanceContext: Sendable {
             } else if window.isUpcoming(at: now) {
                 try await tx.delete(MaintenanceWindow.self, id: windowId)
                 try await AuditLog.record(
-                    "maintenance.cancelled", by: user, organization: organizationId, subject: ("monitor", monitor.id.uuidString),
+                    "maintenance.cancelled", by: user, via: via, organization: organizationId, subject: ("monitor", monitor.id.uuidString),
                     details: ["monitor": monitor.name, "window": Self.span(window.startsAt, window.endsAt)], in: tx
                 )
             } else {
@@ -126,7 +130,7 @@ struct MaintenanceContext: Sendable {
                 let end = now
                 _ = try await tx.update(MaintenanceWindow.self, id: windowId, Changes<MaintenanceWindow>().setting(\.endsAt, to: end))
                 try await AuditLog.record(
-                    "maintenance.ended", by: user, organization: organizationId, subject: ("monitor", monitor.id.uuidString),
+                    "maintenance.ended", by: user, via: via, organization: organizationId, subject: ("monitor", monitor.id.uuidString),
                     details: ["monitor": monitor.name, "window": Self.span(window.startsAt, end)], in: tx
                 )
             }

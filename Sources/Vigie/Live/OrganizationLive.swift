@@ -3,8 +3,8 @@ import Roost
 /// The current organization: its name and its members. Every member reads it. Admins
 /// rename it, set its escalation, invite people and change members in modals the URL
 /// opens: `?rename`, `?escalation`, `?invite`, `?revoke=<invitation>`, `?role=<membership>`,
-/// `?deactivate=<membership>` and `?reactivate=<membership>`. Anyone can start a new
-/// organization from `?new`.
+/// `?deactivate=<membership>`, `?reactivate=<membership>`, `?token` and
+/// `?revoke-token=<token>`. Anyone can start a new organization from `?new`.
 struct OrganizationLive: LivePage {
     typealias Info = OrganizationEvent
 
@@ -89,6 +89,16 @@ struct OrganizationLive: LivePage {
                 try await OrganizationsContext(repo: conn.repo()).setEscalation(
                     state.organizationId, to: Int(minutes), by: member, jobs: conn[JobQueueKey.self]
                 )
+            case ("create-token", .newToken?):
+                let access = values["access"].flatMap(ApiToken.Access.init(rawValue:)) ?? .read
+                let (token, secret) = try await ApiTokensContext(member: member, repo: conn.repo())
+                    .create(name: values["name"] ?? "", access: access)
+                // The modal stays open, on the secret: closing it is the reader's move.
+                next.modal = .tokenCreated(name: token.name, secret: secret)
+                return try await Self.reload(next, conn)
+            case let ("revoke-token", .revokeToken(token)?):
+                try await ApiTokensContext(member: member, repo: conn.repo()).revoke(token.id)
+                next.notice = "The token “\(token.name)” no longer works."
             case let ("change_role", .role(target, _)?):
                 try await members.changeRole(
                     target.membership.id, to: Self.role(values), external: values["external"] == "true", reason: reason
@@ -144,9 +154,10 @@ struct OrganizationLive: LivePage {
         }
         let members = MembersContext(member: member, repo: repo)
         let invitations = member.can(.manageMembers) ? try await InvitationsContext(repo: repo).open(in: organization.id) : []
+        let tokens = member.can(.manageMembers) ? try await ApiTokensContext(member: member, repo: repo).list() : []
         return try await OrganizationView(
             organization: organization, members: members.list(), me: member, invitations: invitations,
-            noResponder: !members.hasActiveResponder()
+            noResponder: !members.hasActiveResponder(), tokens: tokens.map { TokenRow(token: $0.token, creator: $0.creator) }
         )
     }
 }

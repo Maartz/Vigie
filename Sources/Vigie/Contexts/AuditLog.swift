@@ -3,8 +3,10 @@ import Roost
 /// The organization's audit trail. Write to it in the transaction of the change it
 /// records: no change without a trace, and no trace without a change.
 enum AuditLog {
+    /// `via` names what acted for `actor`, such as an API token: the log then reads
+    /// "ada@acme.test via API token “Deploy”".
     static func record(
-        _ action: String, by actor: User?, organization: UUID, subject: (type: String, id: String),
+        _ action: String, by actor: User?, via: String? = nil, organization: UUID, subject: (type: String, id: String),
         details: [String: String] = [:], reason: String? = nil, in tx: any Repo
     ) async throws {
         let encoder = JSONEncoder()
@@ -12,7 +14,7 @@ enum AuditLog {
         var event = AuditEvent()
         event.organizationId = organization
         event.actorId = actor?.id
-        event.actorEmail = actor?.email ?? "Vigie"
+        event.actorEmail = [actor?.email ?? "Vigie", via.map { "via \($0)" }].compactMap { $0 }.joined(separator: " ")
         event.action = action
         event.subjectType = subject.type
         event.subjectId = subject.id

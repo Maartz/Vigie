@@ -107,6 +107,43 @@
         <a class="btn small" :if={canManage} href="/organization?escalation" esw-patch>Change</a>
     </section>
 
+    <section class="card flush tokens-card" :if={canManage}>
+        <div class="section-header">
+            <div>
+                <h2>API tokens</h2>
+                <span class="muted">For scripts: read monitors and incidents, or schedule maintenance from a deploy. A token acts for the admin who created it, and stops working if they stop being admin.</span>
+            </div>
+            <a class="btn small" href="/organization?token" esw-patch>New token</a>
+        </div>
+        <table class="table members" :if={!tokens.isEmpty}>
+            <tbody>
+                <tr :for={row in tokens} :key={row.token.id}>
+                    <td style="width: 34%">
+                        <div class="member-name">
+                            <strong>{row.token.name}</strong>
+                            <code class="token-prefix">{row.token.prefix}…</code>
+                        </div>
+                    </td>
+                    <td style="width: 16%"><span class={"tag access \(row.token.access.rawValue)"}>{row.access}</span></td>
+                    <td class="muted">{row.created} · {row.usage}</td>
+                    <td class="row-actions">
+                        <a class="btn small danger" href={"/organization?revoke-token=\(row.token.id)"} esw-patch aria-label={"Revoke the token \(row.token.name)"}>Revoke</a>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <details class="api-help">
+            <summary>How to call the API</summary>
+            <p>Send the token in a header, 60 requests a minute at most per token:</p>
+            <pre><code>{curlExample}</code></pre>
+            <ul>
+                <li><code>GET /api/v1/monitors</code>, <code>GET /api/v1/monitors/:id</code></li>
+                <li><code>GET /api/v1/incidents</code> (open ones; <code>?state=all</code> for the last 50), <code>GET /api/v1/incidents/:id</code></li>
+                <li>With a read and write token: <code>POST /api/v1/monitors/:id/maintenance</code> with <code>{maintenanceExample}</code>, and <code>DELETE /api/v1/maintenance/:id</code></li>
+            </ul>
+        </details>
+    </section>
+
     <section class="card roles-card">
         <h2>What each role can do</h2>
         <dl class="roles">
@@ -153,6 +190,32 @@
             <div class="modal-actions">
                 <a class="btn" href="/organization" esw-patch>Cancel</a>
                 <button class="btn primary" type="submit">Save</button>
+            </div>
+        </form>
+
+        <form :if={creatingToken} class="form-stack" method="post" esw-submit="create-token">
+            <div class="field"><.input field={form["name"]} label="Name" hint="What uses it, such as the deploy script." placeholder="Deploy script" maxLength={60} /></div>
+            <div class="field"><.select field={form["access"]} label="Access" options={OrganizationView.accessOptions} /></div>
+            <p class="muted">Read lists monitors and incidents. Read and write also schedules and ends maintenance windows.</p>
+            <div class="modal-actions">
+                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <button class="btn primary" type="submit">Create token</button>
+            </div>
+        </form>
+
+        <div :if={createdSecret != nil} class="form-stack">
+            <p>Copy it now: Vigie keeps only a fingerprint, and won't show it again.</p>
+            <code class="token-secret">{createdSecret ?? ""}</code>
+            <div class="modal-actions">
+                <a class="btn primary" href="/organization" esw-patch>Done</a>
+            </div>
+        </div>
+
+        <form :if={revokingToken} class="form-stack" method="post" esw-submit="revoke-token">
+            <p class="muted">Every request that sends it gets a 401 from now on. A script that uses it needs a new token.</p>
+            <div class="modal-actions">
+                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <button class="btn danger" type="submit">Revoke</button>
             </div>
         </form>
 
