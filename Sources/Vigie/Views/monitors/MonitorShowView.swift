@@ -14,6 +14,61 @@ struct MonitorShowView {
     var archival: AuditEvent? = nil
     /// The archive modal's form, while `?archive` opens it.
     var archiveForm: FormValues? = nil
+    /// Running or to come, then the last that ended.
+    var maintenance: [MaintenanceWindow] = []
+    /// The scheduling modal's form, while `?maintenance` opens it.
+    var maintenanceForm: FormValues? = nil
+    /// Why the last action failed, outside a form, such as ending a window that's over.
+    var problem: String? = nil
+
+    static let durationOptions = MaintenanceContext.durations.map { minutes in
+        (value: String(minutes), label: minutes < 60 ? "\(minutes) minutes" : minutes == 60 ? "1 hour" : "\(minutes / 60) hours")
+    }
+
+    var maintenanceValues: FormValues {
+        maintenanceForm ?? FormValues([:])
+    }
+
+    /// The rules that refused the window, such as an overlap.
+    var maintenanceRefusals: [String] {
+        maintenanceValues.errors.modelErrors
+    }
+
+    var timeZoneHint: String {
+        "In \(TimeZone.current.identifier) time, as Vigie shows it."
+    }
+
+    var maintenancePath: String {
+        "/monitors/\(monitor.id)?maintenance"
+    }
+
+    func windowState(_ window: MaintenanceWindow) -> String {
+        window.isActive() ? "Now" : window.isUpcoming() ? "Planned" : "Ended"
+    }
+
+    func windowTag(_ window: MaintenanceWindow) -> String {
+        window.isActive() ? "tag maintenance" : "tag"
+    }
+
+    /// "Dec 14, 2026 at 10:00 PM – 11:00 PM", with the end's day when it differs.
+    func windowSpan(_ window: MaintenanceWindow) -> String {
+        let start = window.startsAt.formatted(date: .abbreviated, time: .shortened)
+        let sameDay = Calendar.current.isDate(window.startsAt, inSameDayAs: window.endsAt)
+        let end = window.endsAt.formatted(date: sameDay ? .omitted : .abbreviated, time: .shortened)
+        return "\(start) – \(end)"
+    }
+
+    func canEnd(_ window: MaintenanceWindow) -> Bool {
+        controls && !window.isOver()
+    }
+
+    func endLabel(_ window: MaintenanceWindow) -> String {
+        window.isActive() ? "End now" : "Cancel"
+    }
+
+    func endAria(_ window: MaintenanceWindow) -> String {
+        window.isActive() ? "End the maintenance now" : "Cancel the maintenance of \(windowSpan(window))"
+    }
 
     /// The archive form, as a list of zero or one, for the template's `:for`.
     var archiving: [FormValues] {
@@ -124,7 +179,8 @@ struct MonitorShowView {
             checks: monitors.checks(of: monitor, since: since), since: since,
             certificate: monitors.certificate(of: monitor),
             canManage: monitors.member?.can(.manageMonitors) == true,
-            archival: monitors.archival(of: monitor)
+            archival: monitors.archival(of: monitor),
+            maintenance: monitors.maintenance(of: monitor)
         )
     }
 }

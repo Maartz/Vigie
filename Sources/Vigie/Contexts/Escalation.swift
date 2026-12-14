@@ -6,7 +6,8 @@ import Roost
 /// A delayed job waits out the delay: `UptimeContext` pushes one when an incident opens or
 /// its monitor goes down again, and `rearm` pushes one for each waiting incident when an
 /// admin changes the delay. The job checks everything again when it runs, so a job that
-/// comes too early or too late does nothing.
+/// comes too early or too late does nothing. One due during a maintenance window pushes
+/// itself again for the window's end.
 enum Escalation {
     enum Outcome: Equatable, Sendable {
         case escalated
@@ -14,6 +15,8 @@ enum Escalation {
         case notYet
         /// Taken, recovered, closed, escalated already, or the organization doesn't escalate.
         case notNeeded
+        /// Due, but its monitor is in a maintenance window: it waits for the window's end.
+        case paused(until: Date)
     }
 
     /// How long until `incident` escalates, or nil if it never will: its organization
@@ -67,6 +70,9 @@ enum Escalation {
                 .first()
             guard earlier == nil else { return (.notNeeded, nil) }
             guard now >= incident.startedAt.addingTimeInterval(TimeInterval(minutes * 60)) else { return (.notYet, nil) }
+            if let window = try await MaintenanceContext.active(for: monitor.id, at: now, in: tx) {
+                return (.paused(until: window.endsAt), nil)
+            }
 
             let organizations = OrganizationsContext(repo: tx)
             let admins = try await organizations.adminEmails(of: organization.id)
@@ -93,6 +99,9 @@ enum Escalation {
                 webhookText: "Nobody has taken the \(monitor.name) incident in \(minutes) min: \(link)"
             )
             return (.escalated, monitor.id)
+        }
+        if case let .paused(until) = outcome, let jobs {
+            try await schedule(id, after: .seconds(max(0, until.timeIntervalSince(now))), on: jobs)
         }
         guard let monitor else { return outcome }
         await IncidentEvent.broadcast(id)

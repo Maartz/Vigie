@@ -86,6 +86,8 @@ code, .mono { font-family: var(--mono); }
 .pill.up { background: var(--up-soft); color: var(--up-text, var(--up)); }
 .pill.down { background: var(--down-soft); color: var(--down-text); }
 .pill.down .dot { border-radius: 2px; }
+.pill.maintenance { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.pill.maintenance .dot { background: transparent; border: 2px solid currentColor; }
 
 /* Cards, alerts, flash */
 .card { padding: 20px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); }
@@ -178,6 +180,7 @@ input[aria-invalid="true"]:focus-visible, select[aria-invalid="true"]:focus-visi
 .bars { display: flex; gap: 2px; max-width: 240px; }
 .bars span { flex: 1 1 0; min-width: 2px; height: 26px; border-radius: 2px; background: var(--up); }
 .bars span.down { background: var(--down); }
+.bars span.maintenance { background: repeating-linear-gradient(135deg, var(--accent) 0 3px, color-mix(in srgb, var(--accent) 35%, transparent) 3px 6px); }
 .bars span.empty { background: var(--surface-2); }
 .bars.wide { max-width: none; }
 .bars.wide span { height: 32px; }
@@ -346,11 +349,18 @@ details.archived[open] > summary h2::before { transform: rotate(90deg); }
 /* Exports */
 .export-form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .export-form .field { flex: none; }
-input[type="date"] {
+input[type="date"], input[type="datetime-local"] {
     height: 44px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong);
     background: var(--bg); color: var(--text); font: 14px var(--sans); color-scheme: dark;
 }
-.light input[type="date"] { color-scheme: light; }
+.light input[type="date"], .light input[type="datetime-local"] { color-scheme: light; }
+
+/* Maintenance */
+.maintenance-card .windows { list-style: none; margin: 8px 0 0; padding: 0; }
+.maintenance-card .windows li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); }
+.maintenance-card .windows li:first-child { border-top: 0; }
+.maintenance-card .window-reason { flex: 1 1 200px; color: var(--text-2); }
+.tag.maintenance { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 .alert.closed-note { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .alert.closed-note p { margin: 0; }
 .month-nav { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; font-size: 14px; }

@@ -150,6 +150,22 @@ struct MonitorsContext: ResourceContext {
             .all()
     }
 
+    /// The monitor's maintenance windows: those running or to come, soonest first, then
+    /// the last three that ended, the latest first.
+    func maintenance(of monitor: Monitor, now: Date = .now) async throws -> [MaintenanceWindow] {
+        let id = monitor.id
+        let current = try await monitors.repo.query(MaintenanceWindow.self)
+            .where { $0.monitorId == id && $0.endsAt > now }
+            .orderBy(\.startsAt, .asc)
+            .all()
+        let past = try await monitors.repo.query(MaintenanceWindow.self)
+            .where { $0.monitorId == id && $0.endsAt <= now }
+            .orderBy(\.endsAt, .desc)
+            .limit(3)
+            .all()
+        return current + past
+    }
+
     func certificate(of monitor: Monitor) async throws -> MonitorCertificate? {
         try await monitors.repo.query(MonitorCertificate.self).where { $0.monitorId == monitor.id }.first()
     }
@@ -211,8 +227,10 @@ struct MonitorHistory: Sendable {
     let monitor: Monitor
     let checks: [Check]
 
+    /// The share of checks up, leaving out those that failed during maintenance.
     var uptime: Double? {
-        checks.isEmpty ? nil : Double(checks.filter { $0.status == "up" }.count) * 100 / Double(checks.count)
+        let counted = checks.filter { $0.status != Check.maintenance }
+        return counted.isEmpty ? nil : Double(counted.filter { $0.status == "up" }.count) * 100 / Double(counted.count)
     }
 }
 

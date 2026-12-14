@@ -24,6 +24,11 @@ struct UptimeContext {
     /// Records a check: the monitor's last status, the check, the incident, and the
     /// alerts of a status change, in one transaction; then tells open pages and sends.
     /// An incident that opens, or whose monitor goes down again, waits for its escalation.
+    ///
+    /// During a maintenance window the monitor shows `maintenance`, a failed check is
+    /// recorded as `maintenance`, and nothing opens or alerts. An answer still recovers an
+    /// open incident, without a mail. After the window, the first check alerts as a change
+    /// would, unless the site simply answers again.
     func record(_ status: String, latency: Int? = nil, for monitor: Monitor) async throws {
         let id = monitor.id
         let webhooks = jobs != nil
@@ -31,16 +36,20 @@ struct UptimeContext {
             let current = try await tx.query(Monitor.self).where { $0.id == id }.lock(.update).firstOrFail()
             // Archived while its check ran: nothing to record.
             guard !current.isArchived else { return (nil, nil) }
+            let maintenance = try await MaintenanceContext.active(for: id, in: tx) != nil
             _ = try await tx.update(Monitor.self, id: id, Changes<Monitor>()
-                .setting(\.lastStatus, to: status)
+                .setting(\.lastStatus, to: maintenance ? Check.maintenance : status)
                 .setting(\.lastLatencyMs, to: latency)
                 .setting(\.lastCheckedAt, to: Date()))
 
             var check = Check()
             check.monitorId = id
-            check.status = status
+            check.status = maintenance && status == "down" ? Check.maintenance : status
             check.latencyMs = latency
             _ = try await tx.insert(check)
+            if maintenance {
+                return (status == "up" ? try await Self.trackIncident(of: current, status: status, repo: tx) : nil, nil)
+            }
             let incident = try await Self.trackIncident(of: current, status: status, repo: tx)
             // Going down returns an incident only when it opens or goes down again.
             var escalation: Duration?
@@ -51,13 +60,17 @@ struct UptimeContext {
             }
 
             guard let previous = current.lastStatus, previous != status else { return (incident, escalation) }
+            let afterMaintenance = previous == Check.maintenance
+            // A window that ends on a site that answers is no news, unless an incident recovered.
+            if afterMaintenance, status == "up", incident == nil { return (incident, escalation) }
             let recipients = try await OrganizationsContext(repo: tx).responderEmails(of: current.organizationId)
             let link = try incident.map { "War room: \(try Roost.url("/incidents/\($0)"))" } ?? Roost.url("/monitors")
+            let change = afterMaintenance ? "is \(status) after its maintenance window" : "went from \(previous) to \(status)"
 
             try await MonitorAlert.enqueue(
                 for: current, incident: incident, recipients: recipients, webhooks: webhooks, in: tx,
                 subject: "\(current.name) is \(status)",
-                body: "\(current.name) (\(current.target)) went from \(previous) to \(status).\n\n\(link)",
+                body: "\(current.name) (\(current.target)) \(change).\n\n\(link)",
                 webhookText: "\(current.name) is \(status): \(current.target)"
             )
             return (incident, escalation)
@@ -101,18 +114,23 @@ struct UptimeContext {
 
     /// Opens the monitor's incident when it goes down, or reopens the one it recovered from
     /// within the hour, if nobody closed it; marks it recovered when the monitor answers
-    /// again. Each step writes its entry, signed by Vigie. Returns the incident it changed.
+    /// again. Each step writes its entry, signed by Vigie. Returns the incident it changed,
+    /// or the one still open when the monitor was down before a maintenance window and
+    /// still is after it.
     private static func trackIncident(of monitor: Monitor, status: String, repo: any Repo) async throws -> UUID? {
         let now = Date.now
         let monitorId = monitor.id
         if status == "down", monitor.lastStatus != "down" {
-            let relapse = try await repo.query(Incident.self)
+            let latest = try await repo.query(Incident.self)
                 .where { $0.monitorId == monitorId && $0.closedAt.isNull() }
                 .orderBy(\.startedAt, .desc)
                 .first()
-                .flatMap { incident in
-                    incident.endedAt.map { now.timeIntervalSince($0) < Incident.relapseWindow } == true ? incident : nil
-                }
+            if let latest, !latest.isRecovered {
+                return latest.id
+            }
+            let relapse = latest.flatMap { incident in
+                incident.endedAt.map { now.timeIntervalSince($0) < Incident.relapseWindow } == true ? incident : nil
+            }
             if let relapse {
                 _ = try await repo.update(Incident.self, id: relapse.id, Changes<Incident>().setting(\.endedAt, to: nil))
                 try await IncidentLog.write(.downAgain, incident: relapse.id, in: repo)
@@ -124,7 +142,8 @@ struct UptimeContext {
             let opened = try await repo.insert(incident)
             try await IncidentLog.write(.opened, incident: opened.id, in: repo)
             return opened.id
-        } else if status == "up", monitor.lastStatus == "down" {
+        } else if status == "up", monitor.lastStatus != "up" {
+            // Down, in maintenance, or not checked yet.
             // An incident closed without recovery stays as its responder left it.
             let open = try await repo.query(Incident.self)
                 .where { $0.monitorId == monitorId && $0.endedAt.isNull() && $0.closedAt.isNull() }

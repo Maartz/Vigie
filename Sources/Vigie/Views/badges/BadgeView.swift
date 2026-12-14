@@ -17,6 +17,7 @@ struct BadgeView {
         switch history.monitor.lastStatus {
         case "up": "#15803D"
         case "down": "#C2410C"
+        case Check.maintenance: "#3B5BDB"
         default: "#6B7280"
         }
     }

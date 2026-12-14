@@ -1,5 +1,7 @@
 import Roost
 
+/// A monitor's page. Admins and responders archive it from `?archive`, and schedule a
+/// maintenance window from `?maintenance`.
 struct MonitorLive: LivePage {
     typealias Info = MonitorEvent
 
@@ -10,6 +12,9 @@ struct MonitorLive: LivePage {
         var page: MonitorShowView?
         /// The archive modal's form, while `?archive` opens it.
         var archiveForm: FormValues?
+        /// The maintenance modal's form, while `?maintenance` opens it.
+        var maintenanceForm: FormValues?
+        var problem: String?
     }
 
     func title(_ state: State) -> String? {
@@ -28,17 +33,52 @@ struct MonitorLive: LivePage {
         return try await State(organizationId: monitors.organizationId, monitorId: id, page: MonitorShowView.load(id, monitors))
     }
 
-    /// `?archive` opens the archive modal for those who can archive the monitor.
+    /// `?archive` and `?maintenance` open their modal for those who manage the monitor.
+    /// A window starts now and lasts an hour unless they change it.
     func handleParams(_ location: LiveLocation, state: State, conn _: Connection) async throws -> State {
         var next = state
-        next.archiveForm = location.query["archive"] != nil && state.page?.controls == true ? FormValues([:]) : nil
+        let controls = state.page?.controls == true
+        next.archiveForm = location.query["archive"] != nil && controls ? FormValues([:]) : nil
+        next.maintenanceForm = location.query["maintenance"] != nil && controls
+            ? FormValues(["starts_at": MaintenanceContext.startField(.now), "minutes": "60"])
+            : nil
         return next
     }
 
     func handleEvent(_ event: LiveEvent, state: State, conn: Connection) async throws -> State {
         var next = state
+        next.problem = nil
         let path = "/monitors/\(state.monitorId)"
         switch event.name {
+        case "maintenance":
+            guard state.maintenanceForm != nil, let member = try await Member.of(conn, in: state.organizationId) else {
+                throw LiveError.invalidEvent
+            }
+            let values = event.values.compactMapValues(\.first)
+            do {
+                try await MaintenanceContext(member: member, repo: conn.repo()).schedule(
+                    state.monitorId, startsAt: MaintenanceContext.parseStart(values["starts_at"] ?? ""),
+                    minutes: Int(values["minutes"] ?? "") ?? 0, reason: values["reason"] ?? ""
+                )
+            } catch let errors as ValidationErrors {
+                next.maintenanceForm = FormValues(values, errors: errors)
+                return next
+            }
+            next.maintenanceForm = nil
+            next.page = try await MonitorShowView.load(state.monitorId, MonitorsContext(member: member, repo: conn.repo()))
+            try LiveNavigation.patch(to: path)
+        case "end-maintenance":
+            guard let member = try await Member.of(conn, in: state.organizationId),
+                  let id = event.values["id"]?.first.flatMap(UUID.init(uuidString:))
+            else {
+                throw LiveError.invalidEvent
+            }
+            do {
+                try await MaintenanceContext(member: member, repo: conn.repo()).cancel(id)
+            } catch let errors as ValidationErrors {
+                next.problem = (errors.fieldErrors.values.flatMap { $0 } + errors.modelErrors).joined(separator: ". ")
+            }
+            next.page = try await MonitorShowView.load(state.monitorId, MonitorsContext(member: member, repo: conn.repo()))
         case "archive":
             guard state.archiveForm != nil, let member = try await Member.of(conn, in: state.organizationId) else {
                 throw LiveError.invalidEvent
@@ -74,6 +114,8 @@ struct MonitorLive: LivePage {
     func render(_ state: State) -> ESWLiveRender {
         guard var page = state.page else { return AccessRemovedView().render() }
         page.archiveForm = state.archiveForm
+        page.maintenanceForm = state.maintenanceForm
+        page.problem = state.problem
         return page.render()
     }
 

@@ -1,8 +1,8 @@
 //swiftformat: disable unusedArguments
 import Roost
 
-/// "Up", "Down" or "Pending". The dot is round for up and square for down,
-/// so the two differ in shape as well as colour.
+/// "Up", "Down", "Maintenance" or "Pending". The dot is round for up, square for down and
+/// a ring for maintenance, so they differ in shape as well as colour.
 struct StatusPill: ESWComponent {
     static func render(status: String?, small: Bool = false) -> ESWLiveRender {
         let kind = status ?? "pending"
@@ -20,7 +20,8 @@ struct UptimeBars: ESWComponent {
         let recent = Array(checks.suffix(limit))
         let empty = Array(0..<(limit - recent.count))
         let up = recent.filter { $0.status == "up" }.count
-        let summary = "\(up) of \(recent.count) checks up"
+        let maintenance = recent.filter { $0.status == Check.maintenance }.count
+        let summary = "\(up) of \(recent.count - maintenance) checks up" + (maintenance > 0 ? ", \(maintenance) during maintenance" : "")
         let classes = wide ? "bars wide" : "bars"
         return #live("""
         <div class={classes} role="img" aria-label={summary}>

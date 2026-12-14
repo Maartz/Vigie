@@ -17,6 +17,24 @@
         <.monitor-facts page={self} />
     </section>
 
+    <p class="flash error" role="alert" :if={problem != nil}>{problem ?? ""}</p>
+
+    <section class="card maintenance-card" :if={!monitor.isArchived || !maintenance.isEmpty}>
+        <div class="card-header">
+            <h2>Maintenance</h2>
+            <a class="btn small" :if={controls} href={maintenancePath} esw-patch>Schedule</a>
+        </div>
+        <p class="muted" :if={maintenance.isEmpty}>Nothing planned. During a maintenance window, Vigie keeps checking, but a failure opens no incident, alerts nobody and doesn't count against uptime.</p>
+        <ul class="windows" :if={!maintenance.isEmpty}>
+            <li :for={window in maintenance} :key={window.id}>
+                <span class={windowTag(window)}>{windowState(window)}</span>
+                <span class="mono">{windowSpan(window)}</span>
+                <span class="window-reason">{window.reason}</span>
+                <button class="btn small" :if={canEnd(window)} type="button" esw-click="end-maintenance" esw-value-id={window.id.uuidString} aria-label={endAria(window)}>{endLabel(window)}</button>
+            </li>
+        </ul>
+    </section>
+
     <section class="card ping-card" :if={monitor.isHeartbeat && !monitor.isArchived}>
         <h2>Ping it from your cron job</h2>
         <p class="muted">Add this at the end of the job. After {lateAfter} without a ping, Vigie marks it down and alerts you.</p>
@@ -53,6 +71,20 @@
         <a class="btn" href={"/monitors/\(monitor.id)/edit"}>Edit</a>
         <a class="btn danger" href={"/monitors/\(monitor.id)?archive"} esw-patch>Archive</a>
     </div>
+
+    <.modal :if={maintenanceForm != nil} id="maintenance-modal" title={"Schedule maintenance on \(monitor.name)"} close={"/monitors/\(monitor.id)"}>
+        <form class="form-stack" method="post" esw-submit="maintenance">
+            <p class="form-error" role="alert" :for={message in maintenanceRefusals} :key={message}>{message}</p>
+            <div class="field"><.input field={maintenanceValues["starts_at"]} label="Starts" type="datetime-local" hint={timeZoneHint} /></div>
+            <div class="field"><.select field={maintenanceValues["minutes"]} label="Lasts" options={MonitorShowView.durationOptions} /></div>
+            <div class="field"><.textarea field={maintenanceValues["reason"]} label="Reason" hint="Kept in the audit log." rows={2} maxLength={200} /></div>
+            <p class="muted">Vigie keeps checking. A failure opens no incident, alerts nobody and doesn't count against uptime. After the window, a site still down alerts as usual.</p>
+            <div class="modal-actions">
+                <a class="btn" href={"/monitors/\(monitor.id)"} esw-patch>Cancel</a>
+                <button class="btn primary" type="submit">Schedule</button>
+            </div>
+        </form>
+    </.modal>
 
     <.modal :if={!archiving.isEmpty} id="monitor-modal" title={"Archive \(monitor.name)?"} close={"/monitors/\(monitor.id)"}>
         <.archive-form :for={form in archiving} :key={"archive"} form={form} cancel={"/monitors/\(monitor.id)"} />
