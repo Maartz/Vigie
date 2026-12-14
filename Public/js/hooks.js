@@ -50,6 +50,82 @@ const Modal = {
     if (!this.el.open) this.el.showModal();
   }
 }
+/// A token's secret, shown once. Copy puts it on the clipboard, and copying it by hand
+/// counts too. Closing the modal before that (Done, the cross, Escape, a click outside)
+/// keeps it open once, with a warning; the second try closes it. The element is
+/// esw-ignore, so the live page's renders leave the warning and the labels alone.
+const TokenSecret = {
+  mounted() {
+    this.copied = false;
+    this.warned = false;
+    this.dialog = this.el.closest("dialog");
+    this.code = this.el.querySelector(".token-secret");
+    this.secret = this.code.textContent.trim();
+    this.button = this.el.querySelector(".copy-secret");
+    this.label = this.el.querySelector(".copy-label");
+    this.warning = this.el.querySelector(".secret-warning");
+    this.done = this.el.querySelector(".secret-done");
+    this.button.addEventListener("click", () => this.copy());
+    this.onCopy = () => {
+      if (String(document.getSelection()).includes(this.secret)) this.markCopied();
+    };
+    document.addEventListener("copy", this.onCopy);
+    // In the capture phase, so it runs before ESW's listener on the live root.
+    this.onClick = (event) => {
+      const link = event.target instanceof Element ? event.target.closest("a[esw-patch]") : null;
+      if (link && this.hold()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    this.dialog?.addEventListener("click", this.onClick, true);
+    this.onCancel = (event) => {
+      if (this.hold()) event.preventDefault();
+    };
+    this.dialog?.addEventListener("cancel", this.onCancel);
+    this.onUnload = (event) => {
+      if (this.copied) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", this.onUnload);
+  },
+  /// Whether the modal stays open: only the first close before a copy.
+  hold() {
+    if (this.copied || this.warned) return false;
+    this.warned = true;
+    this.warning.hidden = false;
+    this.done.textContent = "Close without copying";
+    this.done.classList.replace("primary", "danger");
+    this.button.focus();
+    return true;
+  },
+  async copy() {
+    try {
+      await navigator.clipboard.writeText(this.secret);
+      this.markCopied();
+    } catch {
+      // No clipboard here, such as a page served over plain HTTP: select it for a copy by hand.
+      getSelection().selectAllChildren(this.code);
+      this.label.textContent = "Selected: copy it";
+    }
+  },
+  markCopied() {
+    this.copied = true;
+    this.warning.hidden = true;
+    this.label.textContent = "Copied";
+    this.button.classList.add("copied");
+    this.done.textContent = "Done";
+    this.done.classList.replace("danger", "primary");
+  },
+  destroyed() {
+    this.dialog?.removeEventListener("click", this.onClick, true);
+    this.dialog?.removeEventListener("cancel", this.onCancel);
+    document.removeEventListener("copy", this.onCopy);
+    window.removeEventListener("beforeunload", this.onUnload);
+  },
+};
+
 // phoenix.js, loaded on the first room so that other pages, and the other hooks if the
 // CDN is unreachable, don't depend on it. Roost speaks its protocol but doesn't serve it.
 const phoenix = () => import("https://cdn.jsdelivr.net/npm/phoenix@1.7.14/+esm");
@@ -113,5 +189,5 @@ const Presence = {
   },
 };
 
-registerHooks({ LatencyChart, Modal, Presence });
+registerHooks({ LatencyChart, Modal, Presence, TokenSecret });
 

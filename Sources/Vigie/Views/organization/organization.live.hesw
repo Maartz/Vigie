@@ -203,11 +203,15 @@
             </div>
         </form>
 
-        <div :if={createdSecret != nil} class="form-stack">
+        <div :if={createdSecret != nil} id="token-secret" class="form-stack" esw-hook="TokenSecret" esw-ignore>
             <p>Copy it now: Vigie keeps only a fingerprint, and won't show it again.</p>
-            <code class="token-secret">{createdSecret ?? ""}</code>
+            <div class="secret-row">
+                <code class="token-secret">{createdSecret ?? ""}</code>
+                <button class="btn copy-secret" type="button"><.icon name="copy" /><span class="copy-label">Copy</span></button>
+            </div>
+            <p class="secret-warning" role="alert" hidden>You haven't copied it, and Vigie can't show it again. Copy it, or close and revoke it later.</p>
             <div class="modal-actions">
-                <a class="btn primary" href="/organization" esw-patch>Done</a>
+                <a class="btn primary secret-done" href="/organization" esw-patch>Done</a>
             </div>
         </div>
 

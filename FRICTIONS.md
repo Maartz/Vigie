@@ -1579,6 +1579,19 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   refait.
 - **Statut : à signaler.**
 
+## 73. Un hook ne peut pas retenir un lien `esw-patch`
+
+- **Vu (14/12, secret d'un token) :** la fenêtre du secret doit rester ouverte une fois si
+  on la ferme sans avoir copié. Le lien Done et la croix sont des `esw-patch`, qu'ESW
+  traite dans un écouteur de clic sur la racine live, sans regarder `defaultPrevented`.
+  Le hook `TokenSecret` écoute donc en phase de capture sur le `<dialog>`, et appelle
+  `preventDefault()` et `stopPropagation()`. Il porte aussi `esw-ignore`, sinon un rendu
+  du serveur effacerait l'avertissement et les libellés qu'il a changés.
+- **Attendu :** qu'ESW ignore un clic déjà `defaultPrevented`, comme il le fait pour la
+  navigation (`navigateLink`), ou un `esw-confirm` qu'un hook puisse activer. Le
+  `esw-confirm` actuel passe par `window.confirm`, toujours, et ne couvre pas Échap.
+- **Statut : à signaler.**
+
 ## 23. Pas d'équivalent des routes vérifiées (`~p`)
 
 - **Vu :** Vigie contient 29 chemins écrits en dur, dans des `redirect(to: "/...")`, des

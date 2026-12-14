@@ -61,6 +61,7 @@ struct Icon: ESWComponent {
         "alert": "M12 3 2 21h20L12 3zM12 10v5M12 18h.01",
         "expand": "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7",
         "x": "M18 6 6 18M6 6l12 12",
+        "copy": "M9 9h12v12H9zM5 15H3V3h12v2",
         "archive": "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
     ]
 

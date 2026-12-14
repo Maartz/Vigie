@@ -256,6 +256,11 @@ func tokensOnTheOrganizationPage() async throws {
         _ = try await page.handle(LiveEvent(name: "create-token", values: ["name": ["Deploy"], "access": ["write"]]))
         let html = await page.html
         #expect(html.contains("Token “Deploy” created"))
+        // The TokenSecret hook copies it, and warns once before the modal closes without a copy.
+        #expect(html.contains(#"esw-hook="TokenSecret""#))
+        #expect(html.contains(#"class="btn copy-secret""#))
+        #expect(html.contains(#/id="token-secret"[^>]*esw-ignore/#))
+        #expect(html.contains(#/class="secret-warning"[^>]*hidden/#))
         let secret = try #require(html.firstMatch(of: #/vig_[A-Za-z0-9_-]{30,}/#)).0
         #expect(try await ApiTokensContext.authenticate(String(secret), repo: repo)?.token.access == .write)
         #expect(html.contains("Read and write"))

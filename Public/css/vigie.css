@@ -409,6 +409,11 @@ input[type="date"], input[type="datetime-local"] {
 .tokens-card .section-header > div { display: flex; flex-direction: column; gap: 4px; max-width: 70ch; }
 .token-prefix { font-size: 12px; color: var(--muted); }
 .tag.access.write { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.secret-row { display: flex; align-items: stretch; gap: 8px; }
+.secret-row .token-secret { flex: 1; min-width: 0; }
+.copy-secret { flex: none; gap: 6px; }
+.copy-secret.copied { border-color: var(--up); color: var(--up-text, var(--up)); }
+.secret-warning { margin: 0; font-size: 14px; color: var(--down-text, var(--down)); }
 .token-secret { display: block; box-sizing: border-box; width: 100%; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--bg); font-size: 13px; overflow-wrap: anywhere; user-select: all; }
 .api-help { padding: 14px 24px 18px; border-top: 1px solid var(--line); font-size: 14px; }
 .api-help summary { cursor: pointer; font-weight: 600; }
