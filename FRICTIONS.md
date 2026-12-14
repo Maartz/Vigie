@@ -457,7 +457,7 @@ Relevé par Claude dans le générateur, en préparant l'étape 13 (historique d
   Mac. La forme `latency_ms:int:optional` passe sans guillemets, mais elle n'est
   documentée que comme « legacy » dans un commentaire du code.
 - **Contournement :** `'latency_ms:int?'` entre guillemets.
-- **Déjà traité en partie sur `main`** (roost-cli 3.1.0, pas encore publiée) : le README
+- **Déjà traité en partie dans roost-cli 3.1.0** : le README
   dit de mettre les guillemets sous zsh, et `roost gen schema` lancé sans arguments pose
   les questions une par une, ce qui évite le problème. Reste à décider si `:optional` ou
   une autre syntaxe sans joker doit devenir la forme documentée.
@@ -985,6 +985,10 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   expression marche telle quelle dans un fichier `.esw`.
 - **Piste :** que `gen resource` écrive `MonitorForm.swift` et deux pages qui
   l'appellent.
+- **Statut : publié dans roost-cli 3.8.0** :
+  `gen resource` écrit un seul `form.esw`, avec un composant `<Model>Form`
+  (`@ESWTemplate("form.esw")`) que `new.esw` et `edit.esw` appellent. Le formulaire
+  reste un fichier, donc le piège du `\M` ne se pose plus.
 
 ## 36. Une nouvelle migration casse les tests sans dire quoi faire
 
@@ -998,6 +1002,10 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   `test` des apps générées), donc une nouvelle migration ne demande rien de plus.
 - **Pistes :** `withTestDatabase` applique les migrations en attente avant d'ouvrir son
   bac à sable, ou au moins une erreur qui nomme la commande.
+- **Statut : publié dans swift-roost 3.5.0** :
+  au premier appel d'un processus de test, `withTestDatabase` applique les migrations
+  en attente, sous le verrou de migration de Spectro. Si elles échouent, chaque test
+  échoue avec le message de PostgreSQL et `ROOST_ENV=test roost db setup`.
 
 ## 37. Ajouter un champ : la page d'édition l'efface si on oublie sa vue
 
@@ -1015,6 +1023,9 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
 - **Piste :** `FormValues(monitor, Monitor.editable)`, qui lit dans l'enregistrement les
   champs que `Permitted` liste, et une vue d'édition générée qui l'utilise.
 - **Vigie :** un test de bout en bout vérifie que la page d'édition montre le webhook.
+- **Statut : publié dans swift-roost 3.5.0** :
+  `FormValues(record, permitted)` lit dans l'enregistrement chaque champ permis, et la
+  vue d'édition générée l'utilise. Vigie peut s'en servir.
 
 ## 38. `roost gen migration` affiche « Success » après avoir échoué à l'enregistrer
 
@@ -1024,6 +1035,531 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   - la migration existe mais n'est pas dans le `MigrationRegistry`, donc
     `roost migrate` ne la voit pas. Rien ne le signale.
 - **Attendu :** un échec partiel finit en échec, avec la ligne à ajouter à la main.
+- **Statut : publié dans roost-cli 3.8.0** :
+  un générateur qui ne peut pas enregistrer `App.swift` sort avec le code 1 et affiche
+  les lignes à ajouter à la main. Le « ✔ Success » venait de la 3.7.0 installée, qui
+  affichait chaque fichier créé comme un succès.
+- **Suite (14/12) : Vigie passe sur swift-roost 4.1.0 et `migrations: .discovered`.**
+  - Le plugin `RoostMigrations` liste `Migrations/` à la compilation : d'abord le
+    dossier SQL, puis les migrations Swift triées par identifiant.
+  - `App.swift` n'a plus de liste à tenir, et roost-cli 3.11.0 n'y touche plus.
+  - Les 15 migrations restent reconnues comme appliquées sur `vigie_dev` et sur
+    `vigie_scratch`, parce que chaque fichier porte le nom de son `static let id`.
+  - Une migration mal nommée, ou un autre fichier `.swift` posé directement dans
+    `Migrations/`, est une erreur de compilation. Les helpers vont dans un
+    sous-dossier.
+
+## 39. Un champ vide reçoit deux erreurs
+
+- **Vu (formulaire d'ajout, URL laissée vide) :** « can't be blank » puis « Enter an
+  http:// or https:// URL » sous le même champ.
+  - `.required(\.url)` et la règle de format tournent toutes les deux sur `""` ;
+  - la règle intégrée `.url(\.url)` fait pareil : son motif `^https?://.+` refuse `""`,
+    donc « is not a valid URL » s'ajoute aussi.
+- **Attendu :** Ecto change `""` en `nil` au cast (`empty_values`). `validate_format`
+  ne voit donc pas le champ, et seul `validate_required` parle.
+- **Pistes :** les règles autres que `required` ignorent une chaîne vide, comme elles
+  ignorent déjà un optionnel à `nil` ; ou une stratégie qui s'arrête à la première
+  erreur de chaque champ.
+- **Vigie :** la règle de l'URL laisse passer `""` ; un test vérifie qu'il n'y a qu'un
+  message.
+- **Statut : publié dans swift-roost 3.5.0** (1e8b8b9). Les règles
+  autres que `required` (format, URL, e-mail, longueur, inclusion, `custom`…) sautent
+  un texte vide, comme Ecto qui convertit "" en `nil`. Vigie peut retirer son
+  `url.isEmpty ||`.
+
+## 40. Un job oublié dans `JobQueue.postgres(…)` passe tous les tests
+
+- **Vu (webhook, `SendWebhookJob` poussé depuis `CheckMonitorJob`) :**
+  - `PostgresJobQueue` refuse un job qu'il ne liste pas : « runs only the jobs it
+    lists » ;
+  - `TestApp` utilise toujours un `InMemoryJobQueue`, qui accepte n'importe quel job ;
+  - oublier `SendWebhookJob.self` dans `App.jobs` passe donc tous les tests, et ne casse
+    qu'en dev ou en prod. Le check en cours échoue alors après avoir été enregistré, et
+    le mail d'alerte qui suit ne part pas non plus.
+- **Attendu :** avec Oban, on ne liste pas les workers : n'importe quel module
+  `Oban.Worker` peut être mis en file. Cette erreur n'existe pas.
+- **Pistes :** que le queue de `TestApp` refuse, comme en prod, les jobs que
+  `App.jobs` ne liste pas ; ou que `JobQueue.postgres` accepte tout job, comme Oban.
+- **À côté :** `RetryStrategy.maxAttempts` est interne, donc un test ne peut pas écrire
+  `failedAttempts(…) == Job.retryStrategy.maxAttempts`. Il recopie le 5.
+- **Statut : publié dans swift-roost 3.5.0** (2c11c25). Quand
+  `App.jobs` est un `PostgresJobQueue`, la file de `TestApp` n'accepte que les jobs
+  qu'il liste ou que `scheduledJobs` planifie, avec la même erreur que le serveur, même
+  depuis un job lancé directement. `RetryStrategy.maxAttempts` est public : le test de
+  Vigie s'en sert à la place de son 5 recopié.
+
+## 41. Une page live a un titre fixe
+
+- **Vu (page d'un monitor passée en live) :** `live(_:_:title:)` prend une `String` par
+  route. La page `/monitors/:id` s'appelle donc « Monitor » dans l'onglet, alors que
+  `conn.render(_:title:)` affichait le nom du monitor.
+- **Attendu :** dans Phoenix, une LiveView assigne `page_title` dans `mount` ou
+  `handle_params`, et le client met à jour l'onglet à chaque rendu.
+- **Pistes :** un `title(_ state:)` optionnel sur `LivePage`, que le rendu initial et
+  les mises à jour envoient au navigateur.
+- **Statut : publié dans ESW 1.14.0** (4d9ce05) **et swift-roost 3.5.0** (9648e99).
+  Une page live peut déclarer
+  `func title(_ state: State) -> String?`. La première réponse s'en sert pour son
+  `<title>`, et chaque mise à jour change `document.title`.
+
+## 42. Passer la page `show` d'une ressource en live : l'ordre des routes est un piège
+
+- **Vu :** pour rendre `/monitors/:id` live, il faut :
+  - `@Resource(except: [.index, .show])` ;
+  - un `live("/monitors/:id", MonitorLive())`, déclaré **après**
+    `resources("/monitors", …)`.
+  Le routeur prend la première route qui correspond. Déclarée avant, la page live
+  reçoit `/monitors/new`, lit « new » comme un id, et répond 404.
+- **Attendu :** Phoenix a la même règle d'ordre, mais `phx.gen.live` écrit les routes
+  `live "/monitors/new"` avant `live "/monitors/:id"`, sans `resources` pour une
+  ressource live.
+- **Pistes :** que le routeur préfère un segment fixe à un paramètre, quel que soit
+  l'ordre ; ou que `roost routes` signale une route masquée par une autre.
+- **Statut : publié dans swift-roost 3.5.0** (d480e9f). Le routeur
+  essaie la route la plus précise d'abord : segment fixe, puis paramètre, puis joker ;
+  à égalité, l'ordre de déclaration compte. Un `live("/monitors/:id")` déclaré avant
+  `resources("/monitors")` ne capte plus `/monitors/new`.
+
+## 43. Un template qu'aucune vue ne nomme casse le build sans le dire
+
+- **Vu :** en préparant `show.live.hesw` à côté de `show.esw`, avant que
+  `MonitorShowView` ne passe au nouveau fichier, le build échoue avec
+  `show.live.hesw:5:24: cannot find 'monitor' in scope`, une erreur par variable. Le
+  plugin compile chaque template du dossier, et un template qu'aucun `@ESWTemplate` ne
+  nomme est compilé hors de toute vue.
+- **Attendu :** un message du type « no @ESWTemplate names show.live.hesw ».
+- **Pistes :** que le plugin ignore, ou signale clairement, un template sans vue.
+- **Statut : publié dans ESW 1.14.0** (2124821). Le plugin
+  compile toujours chaque template : un template sans vue devient une fonction dont
+  les paramètres viennent de son en-tête `<%! %>`. Sans en-tête, le build ajoute
+  maintenant un warning qui nomme la variable inconnue et propose les deux solutions :
+  nommer le template depuis une vue avec `@ESWTemplate`, ou déclarer ses entrées,
+  comme `<%! var monitor: Monitor %>`.
+
+## 44. `show.live.esw` compile comme un template statique, et l'erreur tombe ailleurs
+
+- **Vu (page d'un monitor passée en live) :** l'utilisateur a nommé son template
+  `show.live.esw` au lieu de `show.live.hesw`. Le fichier compile comme un template
+  `.esw` classique, dont le `render()` renvoie une `String`. La seule erreur est dans
+  `MonitorLive.render` : `cannot convert return expression of type 'String' to return
+  type 'ESWLiveRender'`. Rien ne parle de l'extension.
+- **Ce qui piège :** le `.live` du nom ne sert à rien sans `.hesw`.
+- **Attendu :** Phoenix n'a qu'une extension, `.html.heex`, pour les vues mortes comme
+  pour les vues live.
+- **Pistes :** un warning du plugin sur un fichier `*.live.esw`, ou sur un `.esw` qui
+  contient des attributs HESW (`:if=`, `:for=`).
+- **Statut : publié dans ESW 1.14.0** (89476d3). Un template `*.live.esw` reçoit un warning sur sa première ligne :
+  « 'monitors/show.live.esw' is a text template, so it renders a String: only
+  .live.hesw templates are live. Rename it to show.live.hesw. » C'est aussi documenté
+  dans Troubleshooting. Le second warning n'a pas été fait : un `.esw` peut produire
+  légitimement du texte avec ces attributs, un template Vue par exemple.
+
+## 45. Un hook JS ne sait pas d'où importer `registerHooks`
+
+- **Vu (infobulle du graphique de latence, premier hook de Vigie) :**
+  - ESW garde les hooks enregistrés dans une `Map` du module `esw-live.js`. Un hook
+    n'est connu que s'il est enregistré dans le module que la page a chargé ;
+  - Roost sert ce module sous le chemin de chaque page live :
+    `/monitors/<id>/_live/assets/esw-live.js` pour un monitor, `/monitors/_live/…` pour
+    la liste. Un navigateur charge un module par URL, donc chaque page a sa copie ;
+  - un `Public/js/hooks.js` commun ne peut donc pas écrire un `import` fixe. La doc
+    d'ESW montre `import { registerHooks } from "/_live/assets/esw-live.js"`, une URL
+    que Roost ne sert pas.
+- **Contournement de Vigie :** `hooks.js` cherche la balise
+  `<script src$="/_live/assets/esw-live.js">` de la page et fait un `import()` de son
+  URL, ce qui donne le module même que la page exécute. Ça marche (vérifié dans Chrome),
+  mais il faut le savoir.
+- **Attendu :** dans Phoenix, `app.js` importe `LiveSocket` une fois et lui passe
+  `hooks` : `new LiveSocket("/live", Socket, {hooks})`.
+- **Pistes :** servir le client à un chemin fixe pour toute l'app, par exemple
+  `/_live/assets/esw-live.js`, que la page charge et que l'app peut importer ; ou un
+  registre global, comme `window.eswHooks` lu par le client.
+- **Statut : publié dans swift-roost 3.6.0 et ESW 1.15.0.** Chaque page live charge le
+  client depuis un chemin fixe pour toute l'app, `/_live/assets/esw-live.js` ; l'ancien
+  chemin par page répond 404. ESW 1.15.0 partage aussi un seul registre de hooks entre
+  les copies du client, et expose `window.ESW.registerHooks`. Vigie a retiré son
+  contournement : `hooks.js` fait `import { registerHooks } from
+  "/_live/assets/esw-live.js"`, comme dans la doc d'ESW.
+
+## 46. Pas de chemin prévu pour une lib JS (Chart.js pour le graphique)
+
+- **Vu (graphique de latence repris avec Chart.js, dans le hook `LatencyChart`) :**
+  - Roost sert `Public/` tel quel. Il n'a ni `package.json`, ni bundler, ni import map ;
+  - `roost new` télécharge Pico CSS depuis jsdelivr au moment de générer l'app, mais rien
+    de pareil n'existe pour une lib ajoutée après ;
+  - ni la doc d'ESW (`esw-hook="Chart"` en exemple) ni celle de Roost ne disent comment
+    charger la lib qu'un hook utilise.
+- **Contournement de Vigie :** `hooks.js` importe Chart.js depuis le CDN, à une version
+  figée : `import Chart from "https://cdn.jsdelivr.net/npm/chart.js@4.5.0/auto/+esm"`.
+  L'app dépend donc du CDN au chargement de la page, et ne marche plus hors ligne.
+- **Attendu :** dans Phoenix, `npm install chart.js --prefix assets`, et esbuild met la lib
+  dans `app.js`. Ou une copie dans `assets/vendor/`, comme `topbar.js`. Rails a
+  `bin/importmap pin chart.js`.
+- **Pistes :** une commande `roost js pin chart.js` qui télécharge le module dans
+  `Public/vendor/` et l'ajoute à une import map du layout ; ou un guide « utiliser une lib
+  dans un hook » qui montre le CDN et la copie locale.
+
+## 47. Une route d'API publique en POST se heurte au CSRF de toute l'app
+
+- **Vu (en préparant les heartbeats, dans le code de swift-roost 3.5.0) :** un cron
+  signale qu'il a tourné avec `curl -X POST https://vigie/ping/<token>`, sans cookie ni
+  jeton CSRF. Or :
+  - `browserPlugs()` met `roost_csrfProtection()` dans les plugs de toute l'app, avant le
+    routage, donc devant chaque route ;
+  - `roost_csrfProtection(except:)` ne prend que des chemins exacts, et `/ping/<token>`
+    change à chaque monitor ;
+  - `browserPlugs()` ne transmet pas `except:` de toute façon.
+- **Contournement de Vigie :** le ping est un `GET /ping/<token>`, comme healthchecks.io
+  l'accepte aussi. Le CSRF ne vérifie pas un GET.
+- **Attendu :** dans Phoenix, le CSRF vit dans le pipeline `:browser`. Les routes d'API
+  passent par `pipe_through :api`, sans CSRF.
+- **Pistes :** des plugs de navigateur par scope (`scope("/", through: browserPlugs())`
+  documenté et soutenu), ou un `except:` qui accepte un préfixe ou un motif de route
+  comme `/ping/:token`.
+- **Statut : noté pour la version d'après** (après swift-roost 3.6.0), pas encore commencé.
+
+## 48. Pas de composant `select` pour les formulaires
+
+- **Vu (type de monitor et période d'un heartbeat) :** Roost fournit `<.input>` et
+  `<.textarea>`, mais rien pour un `<select>`. Vigie a écrit son propre `<.select>`, qui
+  recopie le HTML de `<.input>` : le `label`, `aria-invalid`, le bloc `.field-errors`.
+  Le `FieldPresentation` de Roost, qui fait ce travail, est interne.
+- **Attendu :** dans Phoenix, `<.input type="select" field={@form[:kind]}
+  options={[{"HTTP check", "http"}]} />` dans les core components générés.
+- **Pistes :** un `<.select field= options= prompt= />` dans `FormComponents`, ou rendre
+  `FieldPresentation` public pour qu'une app écrive ses propres champs.
+- **Statut : noté pour la version d'après** (après swift-roost 3.6.0), pas encore commencé.
+
+## 49. Ajouter à `Permitted` un champ non optionnel casse tous les formulaires qui ne l'envoient pas
+
+- **Vu (`kind` ajouté aux champs permis, avec `DEFAULT 'http'` en base) :** chaque
+  formulaire et chaque test qui n'envoyait pas `kind` a échoué sur
+  `kind: can't be blank`, avant même la validation. Le décodage d'un formulaire exige
+  chaque champ permis non optionnel ; la valeur par défaut de la colonne ne sert pas.
+  Pareil pour `url` dans un formulaire de heartbeat qui ne l'affiche pas : il faut un
+  champ caché vide.
+- **Attendu :** dans Ecto, `cast/3` ignore un paramètre absent : le champ garde sa valeur
+  par défaut ou stockée, et `validate_required` décide s'il manque.
+- **Pistes :** dans un formulaire, traiter un champ absent comme non modifié et laisser
+  `required` trancher, ou laisser la valeur par défaut du modèle s'appliquer à la
+  création.
+- **Statut : noté pour la version d'après** (après swift-roost 3.6.0), pas encore commencé.
+
+## 50. Le protocole `Channel` de Roost entre en conflit avec celui de SwiftNIO
+
+- **Vu (lecture des certificats TLS avec SwiftNIO) :** un fichier qui importe `Roost` et
+  `NIOCore` ne peut plus écrire `Channel` : « 'Channel' is ambiguous for type lookup ».
+  Roost exporte un protocole `Channel`, celui des canaux temps réel, et NIO aussi, pour
+  une connexion réseau. Une app Roost qui descend à NIO, Roost étant bâti dessus, le
+  rencontre tout de suite.
+- **Contournement de Vigie :** qualifier le type, `any NIOCore.Channel`, dans le test qui
+  lance un serveur TLS local.
+- **Attendu :** dans Phoenix, `Phoenix.Channel` est un module à part, sans conflit avec
+  les bibliothèques réseau.
+- **Pistes :** un nom moins générique (`RoostChannel`, `LiveChannel`), ou le documenter
+  dans le guide des channels.
+- **Statut : signalé pour la version d'après** (après swift-roost 3.6.0).
+
+## 51. Une colonne enum dans un `@Schema` exige une valeur par défaut inventée
+
+- **Vu (rôle d'une adhésion, `enum Role: String, DatabaseValue`) :** `@Column var role: Role`
+  ne compile pas : « missing argument for parameter 'from' in call », dans l'expansion de
+  `@Schema`. La macro écrit un `init()` vide qui appelle `Role()` pour chaque colonne, et
+  un enum n'a pas d'`init()` sans argument.
+- **Contournement de Vigie :** `@Column var role: Role = .observer`, une valeur que le code
+  remplace toujours avant l'insertion. Elle ne veut rien dire, et un oubli insérerait un
+  observer en silence.
+- **Attendu :** dans Ecto, `field :role, Ecto.Enum, values: [...]` vaut `nil` tant qu'on
+  ne l'a pas fixé, et `validate_required` le signale.
+- **Pistes :** que la macro utilise la valeur par défaut déclarée, ou à défaut le premier
+  cas de `CaseIterable`, ou rende le modèle vide impossible à insérer sans ce champ.
+- **Statut : à signaler.**
+
+## 52. Le `topics` d'une page live est synchrone et ne voit ni l'état ni la base
+
+- **Vu (monitors rattachés à une organisation) :** le topic de `/monitors` dépend de
+  l'organisation courante. `topics(_:context:)` est synchrone et ne reçoit pas l'état
+  monté : impossible d'y lire l'adhésion en base, ni de réutiliser ce que `mount` a trouvé.
+- **Contournement de Vigie :** un plug `fetchCurrentOrganization()` garde l'organisation
+  en session, en vérifiant à chaque requête qu'elle correspond encore à une adhésion
+  active ; `topics` la lit sans requête.
+- **Attendu :** dans Phoenix, `mount` s'abonne lui-même (`PubSub.subscribe` quand
+  `connected?(socket)`), avec tout ce qu'il vient de charger.
+- **Pistes :** un `topics` asynchrone qui reçoit l'état, ou un abonnement depuis `mount`.
+- **Statut : à signaler.**
+
+## 53. `LiveError.unauthorized` dans `mount` donne un 500 au premier affichage
+
+- **Vu (session sans organisation) :** `mount` lève `LiveError.unauthorized`, et
+  `GET /monitors` répond 500 « Internal error: unauthorized ». Pour un événement, la même
+  erreur donne un 403 (`LiveRoute.failure`), mais `roost_httpError(for:)`, qui sert au
+  rendu HTTP, ne connaît pas `LiveError`.
+- **Attendu :** le même statut dans les deux cas : 403 pour `unauthorized`, 404 pour
+  `notFound`. Dans Phoenix, un `mount` refuse avec `redirect` ou lève une erreur qui
+  porte son statut (`plug_status`).
+- **Pistes :** faire de `LiveError` un `HTTPErrorConvertible` avec la table de
+  `LiveRoute.failure`.
+- **Statut : à signaler.**
+
+## 54. RoostTest ne sait pas envoyer un événement à une page live
+
+- **Vu (tests des modales) :** pour tester qu'un `save` dans la modale enregistre puis
+  appelle `LiveNavigation.patch`, j'ai d'abord posté l'événement sur
+  `/monitors/_live/<id>/event`, comme le navigateur. Réponse : 409 `notConnected`. Un
+  événement exige que le flux de la page soit ouvert, et `TestApp` attend la fin d'une
+  réponse, alors que le flux ne finit jamais (c'est déjà ce que contourne
+  `monitorsStreamStaysOpen`).
+- **Autre voie, bouchée aussi :** la `LiveSession` d'ESW pilote une vue et renvoie la
+  navigation dans `LiveUpdate.navigation`. Mais une `LivePage` lit sa connexion dans
+  `LiveRequest.connection`, qui est interne à Roost : une session ouverte en test lève
+  `unauthorized`. Appeler `handleEvent(_:state:conn:)` à la main ne montre pas la
+  navigation, car `patch` est sans effet hors d'un gestionnaire.
+- **Contournement :** une vue `Interactive` de quinze lignes dans
+  `ModalTests.swift`, qui appelle les méthodes de la page avec une connexion fixe, et que
+  `LiveSession` pilote.
+- **Attendu :** un client live dans RoostTest, comme `Phoenix.LiveViewTest` :
+  `let view = try await browser.live("/monitors?new")`, puis
+  `try await view.submit("#new-monitor", ["name": "API"])`, qui renvoie le HTML et la
+  navigation (`assert_patch`).
+- **Statut : à signaler.**
+
+## 55. `#live` refuse `\(...)`, que les fichiers `.hesw` acceptent
+
+- **Vu :** dans `index.live.hesw`, `id={"delete-dialog-\(item.monitor.id)"}` compile. Le
+  même attribut dans le `#live` d'un composant donne « Swift string interpolation
+  (\(...)) is not allowed inside templates. Use {expression} instead. » Il faut calculer
+  la chaîne dans une `let` avant le `#live`.
+- **Attendu :** une seule règle pour les deux. Le message propose `{expression}`, ce qui
+  ne fait pas une chaîne composée dans un attribut.
+- **Statut : à signaler.**
+
+## 56. `repo.transaction` change le type des erreurs levées dedans
+
+- **Vu (journal d'audit) :** `MonitorsContext.update` passe dans une transaction pour
+  écrire le monitor et son événement d'audit ensemble. La `ValidationErrors` levée par
+  `Monitor.validate` en ressort en `SpectroError.transactionFailed`. La page live, qui
+  attrape `ValidationErrors`, ne montre plus l'erreur du formulaire et lève une erreur. Un
+  `notFound` levé dedans ne donnerait plus un 404.
+- **Spectro le sait :** ses propres écritures déballent l'erreur avec une fonction privée
+  (`unwrapped` dans `GenericDatabaseRepo`), « as without the transaction ». `savepoint(_:)`
+  relance l'erreur telle quelle, mais seulement sur un `TransactionRepo`.
+- **Contournement :** `Repo.atomically` dans `Contexts/Repo+Atomically.swift`, qui relance
+  l'erreur d'origine.
+- **Attendu :** comme `Ecto.Repo.transaction`, qui laisse passer une exception levée dans
+  la fonction : `transaction` relance l'erreur de la closure telle quelle, et garde
+  `transactionFailed` pour les échecs de la transaction elle-même (`COMMIT`, connexion).
+- **Statut : à signaler.**
+
+## 57. Le DSL de migration n'a ni `bigserial` ni `IDENTITY`
+
+- **Vu :** la spec veut un `id bigserial` pour `audit_events`, pour que l'ordre des
+  événements soit celui de leur écriture. `MigrationColumnType` n'a que `.integer` et
+  `.bigint`, et aucun modificateur d'auto-incrément. Spectro gère pourtant bien la clé
+  générée côté lecture : `insert` omet la clé primaire et relit celle que Postgres renvoie.
+- **Contournement :** `table.column("id", .bigint).primaryKey()`, puis `ALTER TABLE ...
+  ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY` dans un `SQL(up:down:)`.
+- **Attendu :** `table.column("id", .bigint).primaryKey().identity()`, ou un type
+  `.bigserial`, comme `:bigserial` et `:identity` dans les migrations Ecto.
+- **Statut : à signaler.**
+
+## 58. Les attributs d'un composant suivent l'ordre de sa signature Swift
+
+- **Vu (page Organization) :** `<.input field={...} type="checkbox" label="External" />`
+  donne « argument 'label' must precede argument 'type' ». Il faut écrire les attributs
+  dans l'ordre des paramètres de `Input.render(field:label:type:id:...)`.
+- **Attendu :** en HTML, l'ordre des attributs ne compte pas, et un composant Phoenix
+  reçoit ses assigns dans une map. Le macro pourrait réordonner les arguments nommés
+  d'après la signature, ou le message pourrait donner l'ordre attendu.
+- **Statut : à signaler.**
+
+## 59. Dans un `.esw`, `<%= %>` n'est pas évalué dans l'attribut d'un composant
+
+- **Vu (page d'invitation) :** `<.form action="/invitations/<%= token %>" method="post">`
+  compile sans rien dire. À la requête, `.form` refuse l'action avec « Form actions must
+  be relative URLs or HTTP(S) URLs without whitespace… » : l'attribut semble lui arriver
+  tel quel, `<%= token %>` compris. Il faut écrire `action={"/invitations/\(token)"}`,
+  comme dans `layout.esw`. Le même `<%= %>` marche dans l'attribut d'une balise HTML
+  ordinaire (`<a href="…<%= token %>">`).
+- **Attendu :** une erreur de compilation pour un `<%=` dans l'attribut d'un composant,
+  ou une évaluation comme pour les balises HTML. Ici, seule la validation de `.form` a
+  révélé le problème : un composant qui ne valide pas son attribut rendrait le texte brut.
+- **Statut : à signaler.**
+
+## 60. `ResourceContext` exige `delete`, même quand le contrôleur ne la route pas
+
+- **Vu (archivage des monitors) :** avec `@Resource(except: [.index, .show, .delete])`,
+  aucune route ne supprime un monitor. Pourtant `MonitorsContext: ResourceContext` doit
+  toujours déclarer `func delete(_ id: UUID) async throws`. Vigie en garde donc une qui
+  ne fait que lever « Monitors are archived, not deleted » : du code mort, qu'un lecteur
+  peut prendre pour une vraie suppression.
+- **Attendu :** que le contexte n'ait à fournir que les méthodes des actions routées. Par
+  exemple, des protocoles par action (`ListsResources`, `DeletesResources`…), ou une
+  implémentation par défaut qui lève 405 quand `except:` exclut l'action.
+- **Statut : à signaler.**
+
+## 61. Un channel n'a pas de `Connection`, donc pas de `repo()`
+
+- **Vu (présents de la war room) :** pour savoir si celui qui rejoint `incident:<id>` est
+  membre de l'organisation de l'incident, `IncidentChannel.join` doit lire la base. Un
+  channel ne reçoit qu'un `ChannelSocket`, sans `Connection`. Vigie passe donc le repo
+  de la requête d'upgrade dans les assigns (`["repo": conn.repo()]` dans
+  `authenticateSocket`), puis le récupère par un cast (`socket.assigns["repo"] as? any
+  Repo`). Une faute de frappe dans la clé, ou un oubli dans `TestApp(assigns:)`, donne un
+  refus de join au lieu d'une erreur de compilation.
+- **Attendu :** les services de l'app sur le socket, comme sur une connexion
+  (`socket.repo()`, `socket.pubSub`), ou des assigns typés par `AssignKey` comme ceux de
+  `Connection`. Phoenix n'a pas ce problème : `Repo` est un module global.
+- **Statut : à signaler.**
+
+## 62. Le serveur ne peut pas retirer quelqu'un des présents
+
+- **Vu (désactivation pendant que la salle est ouverte) :** la page live de la personne
+  désactivée affiche « Access removed » à la diffusion suivante. Son avatar, lui, reste
+  dans la liste des présents jusqu'à ce qu'elle ferme l'onglet. `Presence.untrack`
+  demande le `ChannelSocket` de la personne, que seul son propre channel possède. Rien ne
+  permet de fermer les sockets d'un utilisateur depuis une page live ou un contexte.
+- **Attendu :** un moyen de déconnecter les sockets d'un utilisateur, comme dans Phoenix
+  (`Endpoint.broadcast("users_socket:" <> id, "disconnect", %{})` avec un `id/1` sur le
+  socket), ou un `Presence.untrack(topic:key:)` qui passe par le registre.
+- **Statut : à signaler.**
+
+## 63. RoostTest ne lit pas une réponse envoyée par `sendChunked`
+
+- **Vu (export CSV du journal d'audit) :** l'export envoie les lignes page par page avec
+  `conn.sendChunked`, pour qu'un long journal ne tienne jamais en mémoire en entier.
+  `TestApp` et `TestBrowser` lèvent alors « This response body requires a streaming
+  transport; use an HTTP integration test ». RoostTest n'a pourtant pas de test HTTP
+  d'intégration, et un corps `.stream` revient vide. Les tests de Vigie appellent donc
+  le contrôleur directement et exécutent eux-mêmes le producteur avec un
+  `ResponseBodyWriter` qui garde les octets, sans le pipeline ni les plugs.
+- **Attendu :** que `TestApp` exécute le producteur et rende le corps entier. Une réponse
+  finie se lit comme une réponse en mémoire, comme `Phoenix.ConnTest` le fait pour
+  `send_chunked`.
+- **Statut : à signaler.**
+
+## 64. Pas d'aide pour faire télécharger un fichier
+
+- **Vu (post-mortem en Markdown, rapports en CSV) :** pour qu'un navigateur télécharge
+  le fichier, il faut écrire soi-même l'en-tête `Content-Disposition: attachment;
+  filename="…"`. HTTPTypes n'a pas de constante pour lui, et rien n'encode un nom de
+  fichier non ASCII. Vigie a écrit `conn.download(_:filename:contentType:)` et ne donne
+  que des noms réduits à `[a-z0-9-]`.
+- **Attendu :** un équivalent de `send_download/3` de Phoenix, qui pose l'en-tête et
+  encode le nom (RFC 6266, `filename*=UTF-8''…`). Il pourrait aussi accepter un
+  producteur pour les gros fichiers.
+- **Statut : à signaler.**
+
+## 65. `conn.jobs` plante l'app quand il n'y a pas de file
+
+- **Vu (réglage de l'escalade, sur la page Organisation) :** changer le délai doit
+  donner un job aux incidents qui attendent. Les tests de la page live construisent une
+  `Connection` sans file, et `conn.jobs` appelle alors `fatalError("No job queue
+  configured")`, ce qui tue tout le processus de test. Vigie lit donc
+  `conn[JobQueueKey.self]`, qui est optionnel.
+- **Attendu :** un accesseur optionnel documenté, ou une erreur qu'on peut attraper
+  plutôt qu'un plantage.
+- **Statut : à signaler.**
+
+## 66. Rien pour faire passer le temps sur un job différé
+
+- **Vu (escalade) :** `push(_:parameters:options: JobOptions(delay:))` marche bien, et
+  `InMemoryJobQueue(runInline: false).pending(_:)` montre le délai demandé. Mais
+  rien ne lance les jobs arrivés à échéance après une durée donnée. Et dans `TestApp`,
+  la file exécute un job différé tout de suite, pendant le `push`. Pour tester l'heure
+  à laquelle l'escalade part, Vigie appelle `Escalation.escalate(_:now:…)` en lui
+  passant l'heure voulue, sans passer par le job.
+- **Attendu :** une horloge de test, comme Oban.Testing (`perform_job`, ou
+  `drain_queue(with_scheduled: true)`). Par exemple `queue.runDue(after: .seconds(900))`,
+  qui exécute les jobs arrivés à échéance et laisse les autres en attente.
+- **Statut : à signaler.**
+
+## 67. `App routes` n'affiche ni le contrôleur ni l'action
+
+- **Vu (14/12, découpage du routeur en `appRoutes()` et `publicRoutes()`) :** pour
+  vérifier que rien n'avait bougé, j'ai comparé la sortie de `Vigie routes` avant et
+  après. Elle ne contient que la méthode et le chemin. La liste était identique, mais
+  une route qui pointerait vers une autre action aurait donné la même sortie.
+- **Attendu :** comme `mix phx.routes`, une colonne `Controller.action`, ou `live` pour
+  une page live et `closure` pour un handler inline. Roost connaît déjà ces noms, car il
+  les écrit dans les logs de requête.
+- **Correction (session Roost) :** ces informations existent déjà.
+  - `Vigie routes --format json`, ou `roost routes --format json`, donne pour chaque
+    route `handler`, `controller` et `action`, plus `page` pour une route live.
+  - `roost routes` dans un terminal affiche aussi cette colonne.
+  - Seule la table en texte brut (`Vigie routes`, ou `roost routes` derrière un pipe) se
+    limite à `METHOD  PATH`, et c'est voulu : roost-cli, dans sa version publiée, lit ces
+    lignes avec une regex stricte, et une troisième colonne casserait
+    `roost routes <filtre> | …`.
+  - Avec le JSON, les 5 anciennes closures pointent bien vers
+    `OrganizationController.create` et `.select`, `HealthController.show`,
+    `UptimeController.ping` et `.badge`. Les autres routes n'ont pas changé.
+
+  Le vrai manque est donc que ce JSON est peu connu.
+- **Statut : rien à corriger côté Roost pour l'instant.** Ajouter la colonne à la table en
+  texte brut est une décision à prendre, à cause de roost-cli.
+
+## 68. Spectro ne compare pas une colonne optionnelle
+
+- **Vu (14/12, status page) :** la page montre les incidents résolus depuis 14 jours, et
+  la requête naturelle est `$0.closedAt >= since`. Elle ne compile pas, car `>=`, `>`,
+  `.after(_:)` et `.before(_:)` exigent `V: Comparable` ou `V == Date`, et `Date?` n'est
+  ni l'un ni l'autre. On ne peut écrire que `isNull()` ou `isNotNull()`. Vigie filtre donc
+  sur `startedAt`, qui n'est pas optionnel, en remontant 90 jours de plus, puis trie en
+  mémoire. `Reports` avait déjà dû filtrer `closedAt` en mémoire.
+- **Attendu :** les comparaisons sur `QueryField<V?>` quand `V` est comparable. En SQL,
+  `closed_at >= $1` écarte déjà les NULL, il n'y a rien à inventer. Ecto accepte
+  `c.closed_at >= ^since` sur un champ nullable.
+- **Statut : à signaler (Spectro).**
+
+## 69. Un `Email` ne porte pas d'en-têtes
+
+- **Vu (14/12, abonnements à la status page) :** chaque mail de mise à jour contient un
+  lien de désabonnement dans le texte. Gmail et Yahoo demandent aussi, pour les envois en
+  nombre, l'en-tête `List-Unsubscribe` (et `List-Unsubscribe-Post` pour le
+  désabonnement en un clic, RFC 8058). `Email` n'a que `to`, `from`, `subject`, `body`,
+  `isHTML` et `attachments` : pas de `Reply-To`, pas de `List-Unsubscribe`, pas d'en-tête
+  libre. Vigie se contente du lien dans le texte.
+- **Attendu :** `headers: [String: String]` sur `Email`, que les adaptateurs SMTP et
+  Mailpit transmettent, comme `Swoosh.Email.header/3`.
+- **Statut : à signaler.**
+
+## 70. `browserPlugs()` ne laisse pas de place à une API
+
+- **Vu (14/12, API REST) :** la doc de `browserPlugs()` dit « use a separate pipeline
+  for a bearer-only API ». Mais son propre exemple, comme `roost new`, la met dans
+  `App.plugs`, qui tourne avant le routeur pour toutes les requêtes. Un `POST /api/v1/…`
+  avec un token, sans cookie ni jeton CSRF, reçoit donc un 403. `roost_csrfProtection`
+  prend un `except:` de chemins exacts, et rien pour un préfixe comme `/api/`.
+  `skipJSON: true` ne suffit pas non plus : un `DELETE` sans corps n'a pas de
+  `Content-Type`. Vigie a donc réécrit `browserPlugs()` à la main (`API.browserPlugs()`) :
+  même `bodyParser` de 1 Mio, même `methodOverride`, même flash, et un CSRF qui ignore
+  `/api/`. Si Roost change ce que fait `browserPlugs()`, Vigie ne suivra pas.
+- **Attendu :** `browserPlugs(except: ["/api/"])` par préfixe. Ou bien que `roost new`
+  mette le CSRF dans un pipeline `:browser` sur les scopes, comme Phoenix (`pipe_through
+  :browser` d'un côté, `:api` de l'autre).
+- **Statut : à signaler.**
+
+## 71. Les erreurs d'une API sortent en HTML ou sans message
+
+- **Vu (14/12, API REST) :** le format d'une erreur dépend de l'en-tête `Accept`. Trois
+  cas posent problème :
+  - curl envoie `Accept: */*`, que `prefersHTML` lit comme du HTML : un 404 lancé par un
+    contrôleur d'API renvoie la page d'erreur HTML ;
+  - en JSON, hors développement, Roost ne garde que le nom du statut : `{"error": "Not
+    Found"}` au lieu de « No monitor here ». C'est voulu pour les erreurs internes, mais
+    le message d'un `NexusHTTPError` est écrit pour le client ;
+  - un chemin qu'aucune route ne couvre (`/api/v1/nope`) reçoit un 404 sans corps ni
+    `Content-Type`, même quand le client demande du JSON. Ce 404 ne passe pas par la page
+    d'erreur.
+
+  Vigie force donc `Accept: application/json` sous `/api/`, enveloppe chaque action
+  dans `conn.api { … }` qui écrit ses propres erreurs, et ajoute en dernier des routes
+  `/api/*` vers un 404 JSON.
+- **Attendu :** une façon de dire « ce scope parle JSON », comme `plug :accepts,
+  ["json"]` dans Phoenix, qui fixe le format des erreurs et du 404 du routeur. Et un
+  moyen de marquer le message d'une erreur comme destiné au client.
+- **Statut : à signaler.**
 
 ## 23. Pas d'équivalent des routes vérifiées (`~p`)
 
@@ -1103,6 +1639,22 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
 
   Chaque page visitée ne pointe que vers des routes qui existent. Les 8 tests de Vigie
   passent.
+- **Jobs différés (`JobOptions(delay:)`) :** l'escalade d'un incident que personne ne
+  prend tient en un `push` avec un délai, poussé quand l'incident s'ouvre. Le job
+  vérifie tout de nouveau quand il tourne : s'il arrive trop tôt ou trop tard, il ne
+  fait rien. Il n'a donc fallu ni table de rappels ni cron qui parcourt les incidents.
+  `pending(_:)` montre le délai, ce qui rend le test simple.
+- **Routeur découpé et `@Controller` (14/12) :** `App.swift` ne garde que les
+  frontières (`authRoutes()`, `appRoutes()` derrière `requireAuth()`, `publicRoutes()`).
+  Les cinq closures inline sont devenues trois contrôleurs `@Controller`, qui reprennent
+  leur corps sans changement, avec `conn` implicite et sans `enum Action` écrit à la
+  main. Les 42 routes sont restées les mêmes, dans le même ordre, et les tests sont
+  passés du premier coup.
+- **Limite de débit et bearer (14/12, API REST) :** `rateLimit(max:windowSeconds:by:
+  .custom { … })` a suffi pour compter par token. Il pose `X-RateLimit-*` et
+  `Retry-After`, et renvoie un 429 en JSON. Les compteurs vivent dans le store de l'app,
+  donc partagés entre instances avec Valkey. `conn.bearerToken` et `conn.decode(as:)`
+  ont fait le reste : l'API tient en deux contrôleurs, sans dépendance de plus.
 - **Champs par key path (`form[\Monitor.name]`) et `Permitted<Monitor>` :** plus de
   struct `CreateMonitorInput` à tenir à jour ; renommer une propriété casse la
   compilation du template au lieu de vider le champ.
