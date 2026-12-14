@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -91,6 +92,12 @@ expect("a wrong token: 401", status, parsed, 401, "doesn't work")
 
 print("\nMonitors")
 status, headers, parsed = request("GET", "/monitors", token=args.token)
+if status == 429:
+    # A --rate-limit run just before used up the token's minute.
+    wait = int(headers.get("Retry-After") or 60)
+    print(f"      the token's minute is used up: waiting {wait} s")
+    time.sleep(wait + 1)
+    status, headers, parsed = request("GET", "/monitors", token=args.token)
 monitors = parsed.get("monitors", []) if isinstance(parsed, dict) else []
 if not expect("GET /monitors: 200", status, parsed, 200):
     sys.exit("\nThe token doesn't read the monitors: stopping here.")
