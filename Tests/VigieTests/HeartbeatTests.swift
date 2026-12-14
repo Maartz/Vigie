@@ -142,7 +142,10 @@ func heartbeatGoesSilent() async throws {
         let app = try await TestApp(Vigie.self, repository: repo)
 
         try await app.jobs.triggerScheduled(CheckAllMonitorsJob.self)
-        #expect(try await repo.get(Monitor.self, id: backups.id)?.lastStatus == "down")
+        let silent = try #require(try await repo.get(Monitor.self, id: backups.id))
+        #expect(silent.lastStatus == "down")
+        // Its last check is still its last ping, which its page shows.
+        #expect(try #require(silent.lastCheckedAt) < .now.addingTimeInterval(-3600))
         let emails = await app.mailbox.sentEmails
         #expect(emails.map(\.subject) == ["Backups is down"])
         #expect(emails.first?.body.hasPrefix("Backups (a ping every 60 min) went from up to down.\nReason: No ping for ") == true)

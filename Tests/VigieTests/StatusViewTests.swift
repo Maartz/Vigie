@@ -61,6 +61,45 @@ struct StatusViewTests {
         #expect(view.summary == "This page updates on its own when they recover.")
     }
 
+    @Test("Maintenance and unchecked services keep the wording true")
+    func maintenanceAndPending() {
+        let checkout = site("Checkout", checks: [("up", 3), (Check.maintenance, 1)])
+        var view = view([site("Blog", latency: 86, checks: [("up", 1)]), checkout])
+        #expect(view.kicker == "Scheduled maintenance")
+        #expect(view.headline == "Checkout is in scheduled maintenance. Everything else is up.")
+
+        // A service never checked isn't "up": the page doesn't say everything else is.
+        let fresh = site("New", checks: [])
+        view = self.view([site("API", checks: [("down", 1)]), site("Blog", latency: 86, checks: [("up", 1)]), fresh])
+        #expect(view.headline == "API is down.")
+        #expect(view.detail(fresh) == "No data yet")
+        #expect(self.view([fresh]).headline == "Waiting for the first checks.")
+    }
+
+    @Test("A failed check on a site still up shows its latency, not a duration")
+    func blipIsNotAnOutage() {
+        let failed = site("Grafana", latency: 140, checks: [("up", 2), ("down", 1)])
+        var monitor = failed.monitor
+        monitor.lastStatus = "up"
+        let blip = MonitorHistory(monitor: monitor, checks: failed.checks)
+        #expect(view([blip]).detail(blip) == "140 ms")
+    }
+
+    @Test("A long page puts what's affected in rows and the rest in a grid")
+    func longPageSplits() {
+        var monitors = (1 ... 13).map { site("Site \($0)", latency: 50, checks: [("up", 1)]) }
+        monitors[7] = site("Search", checks: [("down", 1)])
+        monitors[2] = site("Checkout", checks: [(Check.maintenance, 1)])
+        let view = view(monitors)
+        #expect(view.rows.map(\.monitor.name) == ["Search", "Checkout"])
+        #expect(view.grid.count == 11)
+        #expect(view.gridTitle == "11 services operational")
+        // A short one keeps every row, the affected first.
+        let short = self.view(Array(monitors.prefix(8)))
+        #expect(short.rows.map(\.monitor.name).prefix(2) == ["Search", "Checkout"])
+        #expect(short.grid.isEmpty)
+    }
+
     @Test func nothingWatched() {
         let view = view([])
         #expect(view.kicker == "No monitors yet")

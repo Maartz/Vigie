@@ -24,8 +24,11 @@ struct LayoutView {
         conn.currentRole?.can(.viewAudit) == true
     }
 
+    /// An incident's war room sits under Monitors.
     func current(_ prefix: String) -> String {
-        conn.request.path?.hasPrefix(prefix) == true ? "page" : "false"
+        var path = conn.request.path ?? ""
+        if path.hasPrefix("/incidents") { path = "/monitors" + path }
+        return path.hasPrefix(prefix) ? "page" : "false"
     }
 
     /// The public status page, its subscriptions and the post-mortems read as paper.

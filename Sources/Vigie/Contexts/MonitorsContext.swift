@@ -199,8 +199,8 @@ struct MonitorsContext: ResourceContext {
         return (try await histories(of: monitors, since: date), pagination)
     }
 
-    /// The list's header, whatever its page: how many monitors and how many up, their
-    /// average latency, and those down with their checks since `date`.
+    /// The list's header, whatever its page: how many monitors, how many in each state,
+    /// and those down with their checks since `date`.
     func summary(since date: Date) async throws -> MonitorSummary {
         let checked = self.monitors.query().where { $0.archivedAt.isNull() }
         // In the list's order, which puts them first.
@@ -209,7 +209,7 @@ struct MonitorsContext: ResourceContext {
             total: checked.count(),
             up: checked.where { $0.lastStatus == "up" }.count(),
             maintenance: checked.where { $0.lastStatus == Check.maintenance }.count(),
-            averageLatency: checked.avg { $0.lastLatencyMs }.map { Int($0.rounded()) },
+            pending: checked.where { $0.lastStatus.isNull() }.count(),
             down: histories(of: down, since: date)
         )
     }
@@ -272,7 +272,8 @@ struct MonitorSummary: Sendable {
     var total = 0
     var up = 0
     var maintenance = 0
-    var averageLatency: Int?
+    /// Never checked yet.
+    var pending = 0
     var down: [MonitorHistory] = []
 }
 
@@ -314,7 +315,7 @@ struct MonitorEvent: Codable, Sendable {
 
 extension MonitorHistory {
     var uptimeText: String {
-        uptime.map { "\(($0 * 10).rounded() / 10)%" } ?? "-"
+        uptime.map { "\(($0 * 10).rounded() / 10)%" } ?? "—"
     }
 
     var downSince: Date? {

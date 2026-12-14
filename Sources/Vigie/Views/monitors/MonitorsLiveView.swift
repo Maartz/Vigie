@@ -123,25 +123,25 @@ struct MonitorsLiveView {
         }
     }
 
-    var averageLatency: String? {
-        summary.averageLatency.map { "avg \($0) ms" }
-    }
-
-    /// Its latency, or why it's down.
+    /// Its last latency; a site that's down has none, its reason shows under its name.
     func latency(_ item: MonitorHistory) -> String {
-        if let failure = failure(item) { return failure }
-        return item.monitor.lastLatencyMs.map { "\($0) ms " } ?? "-"
+        guard item.monitor.lastStatus != "down" else { return "—" }
+        return item.monitor.lastLatencyMs.map { "\($0) ms" } ?? "—"
     }
 
-    func latencyClass(_ item: MonitorHistory) -> String {
-        failure(item) == nil ? "num muted" : "num failure"
-    }
-
-    private func failure(_ item: MonitorHistory) -> String? {
+    func failure(_ item: MonitorHistory) -> String? {
         item.monitor.lastStatus == "down" ? item.monitor.lastFailure : nil
     }
 
-    func since(_ item: MonitorHistory) -> String {
-        item.downSince.map { "since " + $0.formatted(date: .omitted, time: .shortened) } ?? ""
+    /// Why it's down and for how long, such as "HTTP 503 · for 12 min". A heartbeat's
+    /// reason, "No ping for 1 h 12 min", already says how long.
+    func reason(_ item: MonitorHistory) -> String {
+        let since = item.monitor.isHeartbeat ? nil : item.downSince.map { "for " + $0.elapsed }
+        return [failure(item), since].compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// A URL without its scheme; the full one is the cell's title.
+    func shortTarget(_ monitor: Monitor) -> String {
+        monitor.isHeartbeat ? monitor.target : monitor.target.replacingOccurrences(of: "https://", with: "")
     }
 }

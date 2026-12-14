@@ -3,7 +3,6 @@
         <div>
             <p class="eyebrow">Organization</p>
             <h1>{organization.name}</h1>
-            <p>{headcount}. Everyone here sees this list; admins manage it.</p>
         </div>
         <div class="header-actions">
             <a class="btn" href="/organization?new" esw-patch>New organization</a>
@@ -20,7 +19,11 @@
     <p class="flash" role="status" :if={notice != nil}>{notice ?? ""}</p>
     <p class="flash error" role="alert" :if={problem != nil}>{problem ?? ""}</p>
 
-    <section class="card flush">
+    <section class="card flush" aria-labelledby="members-title">
+        <div class="section-header">
+            <h2 id="members-title">Members</h2>
+            <span class="muted">{headcount}. Everyone here sees this list; admins manage it.</span>
+        </div>
         <table class="table members">
             <thead>
                 <tr>
@@ -43,7 +46,7 @@
                     <td class="muted">{since(item)}</td>
                     <td class="row-actions" :if={canManage}>
                         <a class="btn small" href={"/organization?role=\(item.membership.id)"} esw-patch aria-label={"Change the role of \(item.user.email)"}>Change role</a>
-                        <a class="btn small danger" href={"/organization?deactivate=\(item.membership.id)"} esw-patch aria-label={"Deactivate \(item.user.email)"}>Deactivate</a>
+                        <a class="btn small danger" :if={!isMe(item)} href={"/organization?deactivate=\(item.membership.id)"} esw-patch aria-label={"Deactivate \(item.user.email)"}>Deactivate</a>
                     </td>
                 </tr>
             </tbody>

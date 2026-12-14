@@ -1,15 +1,31 @@
-<main class="container narrow war-room">
+<main class="container narrow war-room" id="war-room" esw-hook="LocalTime">
     <div class="page-header">
         <div>
-            <p class="crumbs"><a href="/monitors">Monitors</a> / <a href={"/monitors/\(monitor.id)"}>{monitor.name}</a></p>
+            <nav class="crumbs" aria-label="Breadcrumb"><a href="/monitors">Monitors</a> / <a href={"/monitors/\(monitor.id)"}>{monitor.name}</a></nav>
             <h1>{monitor.name} incident</h1>
-            <p>{summary}</p>
+            <p class="mono muted">{monitor.target}</p>
         </div>
         <span class={stateClass}><span class="dot"></span>{stateName}</span>
     </div>
 
-    <section id="presence" class="card presence" esw-hook="Presence" esw-ignore data-topic={"incident:\(incident.id)"}>
-        <span class="presence-status muted">Here now</span>
+    <section class="card room-facts">
+        <dl class="facts">
+            <div :if={failure != nil}><dt>Failing with</dt><dd class="mono failure">{failure ?? ""}</dd></div>
+            <div :if={!incident.isRecovered}><dt>Down since</dt><dd><time datetime={startedISO} data-local="datetime">{startedText}</time><span class="fact-note" id="elapsed" esw-hook="Elapsed" data-since={startedMs}>{downFor}</span></dd></div>
+            <div :if={incident.isRecovered}><dt>Was down</dt><dd>{downFor}<span class="fact-note">Since <time datetime={startedISO} data-local="datetime">{startedText}</time></span></dd></div>
+            <div><dt>Who has it</dt><dd class={assigneeClass}>{assigneeShort}<span class="fact-note" :if={escalationNote != nil}>{escalationNote ?? ""}</span></dd></div>
+            <div><dt>Status page</dt><dd>{publishedStage}</dd></div>
+        </dl>
+        <div class="header-actions" :if={canAct}>
+            <button class={takeButtonClass} :if={!isMine} type="button" esw-click="take">{takeLabel}</button>
+            <a class="btn primary" :if={incident.isRecovered} href={closePath} esw-patch>Close incident</a>
+            <a class="btn small" href="#body">Write a note</a>
+            <a class="btn small" href="#message">Post an update</a>
+        </div>
+    </section>
+
+    <section id="presence" class="presence" esw-hook="Presence" esw-ignore data-topic={"incident:\(incident.id)"}>
+        <span class="presence-status muted">Checking who's here…</span>
         <ul class="avatars"></ul>
     </section>
 
@@ -21,28 +37,29 @@
         </div>
     </div>
 
-    <section class="card room-controls" :if={canAct}>
-        <p>{assigneeText}</p>
-        <div class="header-actions">
-            <button class="btn" :if={!isMine} type="button" esw-click="take">{takeLabel}</button>
-            <a class={closeButtonClass} href={closePath} esw-patch>{closeLabel}</a>
-        </div>
-    </section>
-    <p class="muted" :if={!canAct && !incident.isClosed}>{assigneeText} Only responders act in the war room; you follow it here.</p>
+    <p class="muted" :if={!canAct && !incident.isClosed}>Only responders act in the war room; you follow it here.</p>
 
     <p class="flash error" role="alert" :if={problem != nil}>{problem ?? ""}</p>
 
-    <section class="card flush">
-        <ol class="feed">
-            <li :for={entry in entries} :key={entry.id} class={entryClass(entry)}>
-                <time class="mono" datetime={timestamp(entry)}>{time(entry)}</time>
+    <section class="card flush" aria-labelledby="feed-title">
+        <h2 id="feed-title" class="visually-hidden">Feed</h2>
+        <ol class="feed" aria-live="polite" aria-relevant="additions">
+            <li :for={item in feed} :key={item.id} class={entryClass(item.entry)}>
+                <time class="mono" datetime={timestamp(item.entry)} data-local="time">{time(item.entry)}</time>
                 <div class="entry-body">
                     <p class="entry-author">
-                        <strong>{entry.authorEmail}</strong>
-                        <span :if={entry.authorRole != nil} class={roleClass(entry)}>{roleName(entry)}</span>
-                        <span class="tag" :if={entry.authorExternal}>External</span>
+                        <strong>{item.entry.authorEmail}</strong>
+                        <span :if={item.entry.authorRole != nil} class={roleClass(item.entry)}>{roleName(item.entry)}</span>
+                        <span class="tag" :if={item.entry.authorExternal}>External</span>
+                        <span class="tag" :if={isNote(item.entry)}>Internal</span>
                     </p>
-                    <p class="entry-text">{text(entry)}</p>
+                    <p class="entry-text" :if={item.deliveries.count < 2}>{text(item.entry)}</p>
+                    <details class="deliveries" :if={item.deliveries.count > 1} id={"deliveries-\(item.id)"} esw-hook="KeepOpen">
+                        <summary>{deliverySummary(item)}</summary>
+                        <ul>
+                            <li :for={delivery in item.deliveries} :key={delivery.id}>{text(delivery)}</li>
+                        </ul>
+                    </details>
                 </div>
             </li>
         </ol>
@@ -73,6 +90,10 @@
             </div>
         </form>
     </div>
+
+    <p class="room-end" :if={canAct && !incident.isRecovered}>
+        <a class="btn small danger" href={closePath} esw-patch>Close without recovery…</a>
+    </p>
 
     <.modal :if={closeForm != nil} id="incident-modal" title={closeTitle} close={roomPath}>
         <form class="form-stack" method="post" esw-submit="close">

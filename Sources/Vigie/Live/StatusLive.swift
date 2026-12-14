@@ -16,7 +16,7 @@ struct StatusLive: LivePage {
     }
 
     func title(_ state: State) -> String? {
-        "\(state.page.organization.name) status"
+        "\(StatusLiveView(page: state.page).kicker) · \(state.page.organization.name) status"
     }
 
     func topics(_: Connection, context: LiveContext) throws -> [String] {

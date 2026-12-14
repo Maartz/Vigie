@@ -65,11 +65,11 @@ func responderTakesAndNotes() async throws {
         let room = try await Room(repo)
         let page = try await room.open(as: room.rex)
         #expect(await page.html.contains("<h1>Shop incident</h1>"))
-        #expect(await page.html.contains("Nobody has taken this incident yet."))
+        #expect(await page.html.contains(#"<dt>Who has it</dt><dd class="soon">Nobody yet"#))
         #expect(await page.html.contains("Shop stopped answering."))
 
         _ = try await page.handle(LiveEvent(name: "take"))
-        #expect(await page.html.contains("You have this incident."))
+        #expect(await page.html.contains(#"<dt>Who has it</dt><dd class="">You"#))
         #expect(await page.html.contains("Took the incident."))
         #expect(await !page.html.contains(#"esw-click="take""#))
 
@@ -98,7 +98,7 @@ func takingOverSaysFromWhom() async throws {
         #expect(messages(error) == ["It's already yours"])
 
         let page = try await room.open(as: room.sam)
-        #expect(await page.html.contains("rex@vigie.test has this incident."))
+        #expect(await page.html.contains(#"<dt>Who has it</dt><dd class="">rex@vigie.test"#))
         #expect(await page.html.contains("Take over from rex@vigie.test"))
         _ = try await page.handle(LiveEvent(name: "take"))
         #expect(await page.html.contains("Took the incident over from rex@vigie.test."))
@@ -222,5 +222,28 @@ func roomFollowsTheFeed() async throws {
         try await admin.deactivate(olives, reason: "Audit done")
         let closed = try await live.handleInfo(.changed, state: followed, conn: conn)
         #expect(live.render(closed).html.contains("Access removed"))
+    }
+}
+
+@Test("The feed folds a run of alert deliveries into one entry, and leaves the others alone")
+func feedFoldsDeliveries() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let room = try await Room(repo)
+        for email in ["a@vigie.test", "b@vigie.test", "c@vigie.test"] {
+            try await IncidentLog.write(.alertDelivered, body: "Mail delivered to \(email)", incident: room.incident, in: repo)
+        }
+        // With the alerts of the incident's opening, delivered the same way.
+        let run = try await room.entries().filter { $0.kind == .alertDelivered }.count
+        try await room.context(room.rex).take(room.incident)
+        try await IncidentLog.write(.alertDelivered, body: "Mail delivered to d@vigie.test", incident: room.incident, in: repo)
+
+        let page = try await room.open(as: room.rex)
+        let html = await page.html
+        #expect(run >= 3)
+        #expect(html.contains("<summary>\(run) alerts delivered</summary>"))
+        #expect(html.contains("<li>Mail delivered to c@vigie.test</li>"))
+        // Alone after the take, the last delivery keeps its own line.
+        #expect(html.contains(#"<p class="entry-text">Mail delivered to d@vigie.test</p>"#))
+        #expect(html.contains(#"<span class="tag">Internal</span>"#) == false)
     }
 }

@@ -47,28 +47,61 @@ struct IncidentView {
         incident.isClosed ? "pill" : incident.isRecovered ? "pill up" : "pill down"
     }
 
-    /// "Started Dec 13, 2026 at 9:04 PM · down for 12 min".
-    var summary: String {
-        let started = "Started " + incident.startedAt.formatted(date: .abbreviated, time: .shortened)
-        guard let ended = incident.endedAt else { return "\(started) · down for \(incident.startedAt.elapsed)" }
-        return "\(started) · down for \(incident.startedAt.elapsed(until: ended))"
+    /// Why it's down, as the monitor page says it; nothing once it answers again.
+    var failure: String? {
+        incident.isRecovered ? nil : monitor.lastFailure
     }
 
-    var assigneeText: String {
-        if isMine { return "You have this incident." }
-        if let assignee { return "\(assignee) has this incident." }
-        guard let escalatesAt else { return "Nobody has taken this incident yet." }
+    /// The start, in UTC until the browser shows it in the reader's zone.
+    var startedText: String {
+        UTC.minute(incident.startedAt) + " UTC"
+    }
+
+    var startedISO: String {
+        incident.startedAt.ISO8601Format()
+    }
+
+    /// For the `Elapsed` hook, which counts on between two renders.
+    var startedMs: String {
+        String(Int(incident.startedAt.timeIntervalSince1970 * 1000))
+    }
+
+    var downFor: String {
+        "for " + incident.startedAt.elapsed(until: incident.endedAt ?? .now)
+    }
+
+    var assigneeShort: String {
+        isMine ? "You" : assignee ?? "Nobody yet"
+    }
+
+    var assigneeClass: String {
+        assignee == nil && !isMine && !incident.isClosed ? "soon" : ""
+    }
+
+    /// When the admins hear of an incident nobody took.
+    var escalationNote: String? {
+        guard assignee == nil, !incident.isClosed, let escalatesAt else { return nil }
         // Overdue only until the job runs, which takes a moment.
         let when = escalatesAt > .now ? "at \(escalatesAt.formatted(date: .omitted, time: .shortened))" : "any moment now"
-        return "Nobody has taken this incident yet. Vigie alerts the admins \(when) if nobody does."
+        return "Vigie alerts the admins \(when) if nobody takes it."
+    }
+
+    /// What customers read on the status page.
+    var publishedStage: String {
+        lastStage?.name ?? "Nothing published"
     }
 
     var takeLabel: String {
         assignee.map { "Take over from \($0)" } ?? "Take the incident"
     }
 
+    /// Taking an incident nobody has is the next step; taking over is a choice.
+    var takeButtonClass: String {
+        assignee == nil ? "btn primary" : "btn"
+    }
+
     var closeLabel: String {
-        incident.isRecovered ? "Close" : "Close without recovery"
+        incident.isRecovered ? "Close incident" : "Close without recovery"
     }
 
     var closeTitle: String {
@@ -114,8 +147,9 @@ struct IncidentView {
         incident.cause ?? ""
     }
 
+    /// In UTC until the browser shows it in the reader's zone.
     func time(_ entry: IncidentEntry) -> String {
-        entry.createdAt.formatted(date: .abbreviated, time: .shortened)
+        UTC.clock(entry.createdAt) + " UTC"
     }
 
     func timestamp(_ entry: IncidentEntry) -> String {
@@ -163,5 +197,33 @@ struct IncidentView {
 
     func text(_ entry: IncidentEntry) -> String {
         entry.sentence(for: monitor)
+    }
+
+    /// A feed entry; a run of alert deliveries is one entry, so people's actions stand out.
+    struct FeedItem: Sendable {
+        let entry: IncidentEntry
+        var deliveries: [IncidentEntry] = []
+
+        var id: Int {
+            entry.id
+        }
+    }
+
+    var feed: [FeedItem] {
+        entries.reduce(into: []) { items, entry in
+            if entry.kind == .alertDelivered, items.last?.entry.kind == .alertDelivered {
+                items[items.count - 1].deliveries.append(entry)
+            } else {
+                items.append(FeedItem(entry: entry, deliveries: entry.kind == .alertDelivered ? [entry] : []))
+            }
+        }
+    }
+
+    func deliverySummary(_ item: FeedItem) -> String {
+        "\(item.deliveries.count) alerts delivered"
+    }
+
+    func isNote(_ entry: IncidentEntry) -> Bool {
+        entry.kind == .note
     }
 }

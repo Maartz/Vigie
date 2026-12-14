@@ -189,5 +189,54 @@ const Presence = {
   },
 };
 
-registerHooks({ LatencyChart, Modal, Presence, TokenSecret });
+// Times in the reader's zone. The server writes them in UTC, with the instant in
+// `datetime`; `data-local` says "time" for the clock alone, or "datetime" for the day too.
+const LocalTime = {
+  mounted() {
+    this.updated();
+  },
+  updated() {
+    for (const element of this.el.querySelectorAll("time[data-local]")) {
+      const date = new Date(element.dateTime);
+      element.textContent = element.dataset.local === "time"
+        ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+        : date.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      element.title = date.toLocaleString();
+    }
+  },
+};
+
+// "for 12 min", counted on between two renders, as Swift's `spoken` says it.
+const Elapsed = {
+  mounted() {
+    this.tick();
+    this.timer = setInterval(() => this.tick(), 30_000);
+  },
+  updated() {
+    this.tick();
+  },
+  tick() {
+    const minutes = Math.max(1, Math.floor((Date.now() - Number(this.el.dataset.since)) / 60_000));
+    this.el.textContent = "for " + (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`);
+  },
+  destroyed() {
+    clearInterval(this.timer);
+  },
+};
+
+// A <details> keeps the state its reader gave it. The server's HTML never says `open`, so
+// each patch would close it again (FRICTIONS #76).
+const KeepOpen = {
+  mounted() {
+    this.open = this.el.open;
+    this.el.querySelector(":scope > summary")?.addEventListener("click", () => {
+      this.open = !this.el.open;
+    });
+    this.el.addEventListener("toggle", () => {
+      if (this.el.open !== this.open) this.el.open = this.open;
+    });
+  },
+};
+
+registerHooks({ Elapsed, KeepOpen, LatencyChart, LocalTime, Modal, Presence, TokenSecret });
 

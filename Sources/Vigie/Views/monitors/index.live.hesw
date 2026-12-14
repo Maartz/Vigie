@@ -9,7 +9,7 @@
                 <span class="pill up"><span class="dot"></span>{upCount} up</span>
                 <span class="pill down" :if={!down.isEmpty}><span class="dot"></span>{down.count} down</span>
                 <span class="pill maintenance" :if={summary.maintenance > 0}><span class="dot"></span>{summary.maintenance} in maintenance</span>
-                <span class="pill mono" :if={averageLatency != nil}>{averageLatency ?? ""}</span>
+                <span class="pill pending" :if={summary.pending > 0}><span class="dot"></span>{summary.pending} not checked yet</span>
             </div>
             <a class="btn primary" :if={canManage} href="/monitors?new" esw-patch>New monitor</a>
         </div>
@@ -23,7 +23,7 @@
 
     <div :for={item in downBanners} :key={item.monitor.id} class="alert" role="alert">
         <.icon name="alert" />
-        <p><strong>{item.monitor.name} is down</strong> {since(item)}</p>
+        <p><strong>{item.monitor.name} is down</strong> {reason(item)}</p>
         <a href={"/monitors?peek=\(item.monitor.id)"} esw-patch>View monitor</a>
     </div>
 
@@ -40,29 +40,32 @@
     </section>
 
     <section class="card flush" :if={summary.total > 0}>
-        <table class="table">
+        <table class="table monitors">
             <thead>
                 <tr>
-                    <th scope="col" style="width: 11%">Status</th>
-                    <th scope="col" style="width: 27%">Monitor</th>
-                    <th scope="col" style="width: 26%">Last 30 checks</th>
-                    <th scope="col" class="num" style="width: 10%">Uptime</th>
-                    <th scope="col" class="num" style="width: 11%">Latency</th>
-                    <th scope="col" style="width: 15%"><span class="visually-hidden">Actions</span></th>
+                    <th scope="col" style="width: 10%">Status</th>
+                    <th scope="col" style="width: 36%">Monitor</th>
+                    <th scope="col" style="width: 24%">Last 30 checks</th>
+                    <th scope="col" class="num" style="width: 10%" title="Over the last hour">Uptime</th>
+                    <th scope="col" class="num" style="width: 10%">Latency</th>
+                    <th scope="col" style="width: 10%"><span class="visually-hidden">Actions</span></th>
                 </tr>
             </thead>
             <tbody>
                 <tr :for={item in monitors} :key={item.monitor.id} id={"monitor-\(item.monitor.id)"}>
                     <td><.status-pill status={item.monitor.lastStatus} small /></td>
                     <th scope="row">
-                        <div class="monitor-name"><a href={"/monitors?peek=\(item.monitor.id)"} esw-patch><strong>{item.monitor.name}</strong></a><span>{item.monitor.target}</span></div>
+                        <div class="monitor-name">
+                            <a href={"/monitors?peek=\(item.monitor.id)"} esw-patch><strong>{item.monitor.name}</strong></a>
+                            <span class="failure" :if={failure(item) != nil}>{reason(item)}</span>
+                            <span class="target" title={item.monitor.target}>{shortTarget(item.monitor)}</span>
+                        </div>
                     </th>
                     <td><.uptime-bars checks={item.checks} /></td>
                     <td class="num">{item.uptimeText}</td>
-                    <td class={latencyClass(item)}>{latency(item)}</td>
+                    <td class="num muted">{latency(item)}</td>
                     <td class="num">
                         <div class="actions">
-                            <a class="btn icon" href={"/monitors?peek=\(item.monitor.id)"} esw-patch aria-label={"View \(item.monitor.name)"}><.icon name="eye" /></a>
                             <a class="btn icon" :if={canManage} href={"/monitors?edit=\(item.monitor.id)"} esw-patch aria-label={"Edit \(item.monitor.name)"}><.icon name="pencil" /></a>
                             <a class="btn icon" :if={canManage} href={"/monitors?archive=\(item.monitor.id)"} esw-patch aria-label={"Archive \(item.monitor.name)"}><.icon name="archive" /></a>
                         </div>
@@ -74,7 +77,7 @@
     </section>
 
     <section class="card flush" :if={!archived.isEmpty}>
-        <details class="archived">
+        <details class="archived" id="archived" esw-hook="KeepOpen">
             <summary class="section-header">
                 <h2>Archived</h2>
                 <span class="muted">{archivedCount}. Vigie no longer checks them; their history stays.</span>

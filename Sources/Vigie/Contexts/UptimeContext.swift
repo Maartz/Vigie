@@ -23,11 +23,12 @@ struct UptimeContext {
 
     /// Whether a heartbeat missed its ping. After a maintenance window its deadline counts
     /// from the window's end: a job paused for a deploy gets a full period to ping again.
+    /// A miss already recorded during a window that still runs isn't a new one.
     func missedPing(_ monitor: Monitor, at now: Date = .now) async throws -> Bool {
         guard monitor.missedPing(at: now) else { return false }
-        guard monitor.lastStatus == Check.maintenance,
-              let end = try await MaintenanceContext.lastEnd(for: monitor.id, at: now, in: repo)
-        else { return true }
+        guard monitor.lastStatus == Check.maintenance else { return true }
+        if try await MaintenanceContext.active(for: monitor.id, at: now, in: repo) != nil { return false }
+        guard let end = try await MaintenanceContext.lastEnd(for: monitor.id, at: now, in: repo) else { return true }
         return monitor.missedPing(at: now, after: end)
     }
 
@@ -56,11 +57,15 @@ struct UptimeContext {
             }
             let quiet = maintenance || settling
             let changed = current.lastStatus != (quiet ? Check.maintenance : status)
-            _ = try await tx.update(Monitor.self, id: id, Changes<Monitor>()
+            var changes = Changes<Monitor>()
                 .setting(\.lastStatus, to: quiet ? Check.maintenance : status)
                 .setting(\.lastLatencyMs, to: latency)
                 .setting(\.lastFailure, to: status == "down" ? failure : nil)
-                .setting(\.lastCheckedAt, to: Date()))
+            // A heartbeat's last check is its last ping: a missed one leaves it.
+            if !current.isHeartbeat || status == "up" {
+                changes = changes.setting(\.lastCheckedAt, to: Date())
+            }
+            _ = try await tx.update(Monitor.self, id: id, changes)
 
             var check = Check()
             check.monitorId = id

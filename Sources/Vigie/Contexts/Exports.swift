@@ -49,8 +49,13 @@ enum UTC {
 
     /// "2026-12-13 21:04".
     static func minute(_ date: Date) -> String {
+        day(date) + " " + clock(date)
+    }
+
+    /// "21:04".
+    static func clock(_ date: Date) -> String {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
-        return day(date) + String(format: " %02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
     /// "2026-12-13T21:04:05Z".

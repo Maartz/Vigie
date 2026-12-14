@@ -34,7 +34,7 @@ struct MonitorFacts: ESWComponent {
         let certificateClass = page.certificateSoon ? "soon" : ""
         return #live("""
         <dl class="facts">
-            <div><dt>Last check</dt><dd>{page.lastChecked}</dd></div>
+            <div><dt>{monitor.isHeartbeat ? "Last ping" : "Last check"}</dt><dd>{page.lastChecked}</dd></div>
             <div :if={page.failure != nil}><dt>Failing with</dt><dd class="mono failure">{page.failure ?? ""}</dd></div>
             <div :if={!monitor.isHeartbeat && page.failure == nil}><dt>Latency</dt><dd class="mono">{page.latency}</dd></div>
             <div :if={monitor.isHeartbeat}><dt>Down after</dt><dd>{page.lateAfter} of silence</dd></div>

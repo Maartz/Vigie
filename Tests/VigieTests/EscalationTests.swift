@@ -111,7 +111,7 @@ func takenOrOffDoesntEscalate() async throws {
         let rex = try #require(try await Member.of(outage.rex, in: outage.acme.id, repo: repo))
         try await IncidentsContext(member: rex, repo: repo).take(outage.incident.id)
         #expect(try await outage.escalate(at: outage.after(20), mailer: mailer) == .notNeeded)
-        #expect(try await outage.room(as: outage.rex).html.contains("You have this incident."))
+        #expect(try await outage.room(as: outage.rex).html.contains(#"<dt>Who has it</dt><dd class="">You"#))
 
         let ada = try #require(try await Member.of(outage.ada, in: outage.acme.id, repo: repo))
         let blog = try await makeMonitor("Blog", for: outage.ada, in: repo)

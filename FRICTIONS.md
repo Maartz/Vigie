@@ -1623,6 +1623,33 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   `aria-disabled` et les liens `esw-patch`, servirait à toutes les listes.
 - **Statut : à signaler.**
 
+## 76. Un patch live referme un `<details>` que le lecteur a ouvert
+
+- **Vu (14/12, revue UI) :** le client ESW passe le nouveau HTML à idiomorph, qui recopie
+  les attributs du serveur. Le serveur n'écrit jamais `open` sur un `<details>` : celui
+  que le lecteur a ouvert se referme au patch suivant. La section « Archived » de la
+  liste des moniteurs se refermait donc à chaque check, toutes les minutes, et les
+  alertes repliées du war room à chaque nouvelle entrée du fil. Le client garde déjà
+  `open` sur un `<dialog>` modal, mais pas sur un `<details>`.
+- **Contourné :** un hook `KeepOpen` retient l'état que le lecteur a choisi (clic sur le
+  `<summary>`) et le rétablit sur l'événement `toggle`.
+- **Attendu :** que le client garde `open` sur un `<details>`, ou un attribut pour dire
+  quels attributs le client possède. Phoenix LiveView 1.1 a ajouté
+  `JS.ignore_attributes(["open"])` pour ce cas.
+- **Statut : à signaler.**
+
+## 77. La suite de tests dépasse les connexions de PostgreSQL
+
+- **Vu (14/12, 150 tests) :** `withTestDatabase` crée un `SpectroClient`, donc un pool, par
+  test, et Swift Testing lance les tests en parallèle. La suite dépasse les 100
+  connexions par défaut de PostgreSQL : 5 à 10 tests pris au hasard échouent sur
+  « sorry, too many clients already ». Relancés seuls, ils passent.
+- **Contourné :** relancer les tests en échec.
+- **Attendu :** un pool partagé par la suite (le bac à sable par transaction isole déjà
+  les tests), ou un plafond de connexions en test. Au minimum, un message qui dit
+  d'augmenter `max_connections` ou de limiter le parallélisme.
+- **Statut : à signaler.**
+
 ## 23. Pas d'équivalent des routes vérifiées (`~p`)
 
 - **Vu :** Vigie contient 29 chemins écrits en dur, dans des `redirect(to: "/...")`, des
