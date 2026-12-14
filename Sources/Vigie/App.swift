@@ -37,6 +37,7 @@ struct Vigie: RoostApp {
             CreateAuditEvents()
             CreateInvitations()
             ArchiveMonitors()
+            CreateIncidentEntries()
             // roost:migrations
         }
     }

@@ -26,10 +26,10 @@ struct UptimeContext {
     func record(_ status: String, latency: Int? = nil, for monitor: Monitor) async throws {
         let id = monitor.id
         let webhooks = jobs != nil
-        try await repo.transaction { tx in
+        let incident: UUID? = try await repo.transaction { tx in
             let current = try await tx.query(Monitor.self).where { $0.id == id }.lock(.update).firstOrFail()
             // Archived while its check ran: nothing to record.
-            guard !current.isArchived else { return }
+            guard !current.isArchived else { return nil }
             _ = try await tx.update(Monitor.self, id: id, Changes<Monitor>()
                 .setting(\.lastStatus, to: status)
                 .setting(\.lastLatencyMs, to: latency)
@@ -40,19 +40,24 @@ struct UptimeContext {
             check.status = status
             check.latencyMs = latency
             _ = try await tx.insert(check)
-            try await Self.trackIncident(of: current, status: status, repo: tx)
+            let incident = try await Self.trackIncident(of: current, status: status, repo: tx)
 
-            guard let previous = current.lastStatus, previous != status else { return }
+            guard let previous = current.lastStatus, previous != status else { return incident }
             let recipients = try await OrganizationsContext(repo: tx).responderEmails(of: current.organizationId)
+            let link = try incident.map { "War room: \(try Roost.url("/incidents/\($0)"))" } ?? Roost.url("/monitors")
 
             try await MonitorAlert.enqueue(
-                for: current, recipients: recipients, webhooks: webhooks, in: tx,
+                for: current, incident: incident, recipients: recipients, webhooks: webhooks, in: tx,
                 subject: "\(current.name) is \(status)",
-                body: "\(current.name) (\(current.target)) went from \(previous) to \(status).\n\n\(Roost.url("/monitors"))",
+                body: "\(current.name) (\(current.target)) went from \(previous) to \(status).\n\n\(link)",
                 webhookText: "\(current.name) is \(status): \(current.target)"
             )
+            return incident
         }
         await MonitorEvent.broadcast(for: monitor)
+        if let incident {
+            await IncidentEvent.broadcast(incident)
+        }
         try await MonitorAlert.deliverPending(for: id, repo: repo, mailer: mailer, jobs: jobs)
     }
 
@@ -73,19 +78,42 @@ struct UptimeContext {
         return MonitorHistory(monitor: monitor, checks: checks)
     }
 
-    private static func trackIncident(of monitor: Monitor, status: String, repo: any Repo) async throws {
+    /// Opens the monitor's incident when it goes down, or reopens the one it recovered from
+    /// within the hour, if nobody closed it; marks it recovered when the monitor answers
+    /// again. Each step writes its entry, signed by Vigie. Returns the incident it changed.
+    private static func trackIncident(of monitor: Monitor, status: String, repo: any Repo) async throws -> UUID? {
+        let now = Date.now
+        let monitorId = monitor.id
         if status == "down", monitor.lastStatus != "down" {
+            let relapse = try await repo.query(Incident.self)
+                .where { $0.monitorId == monitorId && $0.closedAt.isNull() }
+                .orderBy(\.startedAt, .desc)
+                .first()
+                .flatMap { incident in
+                    incident.endedAt.map { now.timeIntervalSince($0) < Incident.relapseWindow } == true ? incident : nil
+                }
+            if let relapse {
+                _ = try await repo.update(Incident.self, id: relapse.id, Changes<Incident>().setting(\.endedAt, to: nil))
+                try await IncidentLog.write(.downAgain, incident: relapse.id, in: repo)
+                return relapse.id
+            }
             var incident = Incident()
-            incident.monitorId = monitor.id
-            incident.startedAt = .now
-            _ = try await repo.insert(incident)
+            incident.monitorId = monitorId
+            incident.startedAt = now
+            let opened = try await repo.insert(incident)
+            try await IncidentLog.write(.opened, incident: opened.id, in: repo)
+            return opened.id
         } else if status == "up", monitor.lastStatus == "down" {
+            // An incident closed without recovery stays as its responder left it.
             let open = try await repo.query(Incident.self)
-                .where { $0.monitorId == monitor.id && $0.endedAt.isNull() }
+                .where { $0.monitorId == monitorId && $0.endedAt.isNull() && $0.closedAt.isNull() }
                 .all()
             for incident in open {
-                _ = try await repo.update(Incident.self, id: incident.id, Changes<Incident>().setting(\.endedAt, to: .now))
+                _ = try await repo.update(Incident.self, id: incident.id, Changes<Incident>().setting(\.endedAt, to: now))
+                try await IncidentLog.write(.recovered, incident: incident.id, in: repo)
             }
+            return open.last?.id
         }
+        return nil
     }
 }

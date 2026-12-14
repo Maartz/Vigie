@@ -86,7 +86,7 @@ struct MonitorsContext: ResourceContext {
     }
 
     /// Vigie stops checking the monitor and it leaves the list; its checks, incidents and
-    /// page stay. A monitor whose incident is ongoing stays until the incident ends.
+    /// page stay. A monitor waits for a responder to close its incidents.
     func archive(_ id: UUID, reason: String) async throws {
         try authorize(.manageMonitors)
         let reason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -105,8 +105,8 @@ struct MonitorsContext: ResourceContext {
                 throw NexusHTTPError(.notFound, message: "No monitor here")
             }
             guard !monitor.isArchived else { throw Self.refusal("This monitor is already archived") }
-            if try await tx.query(Incident.self).where({ $0.monitorId == id && $0.endedAt.isNull() }).first() != nil {
-                throw Self.refusal("Its incident is ongoing: archive it once the incident ends")
+            if try await tx.query(Incident.self).where({ $0.monitorId == id && $0.closedAt.isNull() }).first() != nil {
+                throw Self.refusal("Close its incident first")
             }
             let archived = try await tx.update(Monitor.self, id: id, Changes<Monitor>().setting(\.archivedAt, to: Date.now))
             try await AuditLog.record(

@@ -23,7 +23,7 @@ func statusChangeMails() async throws {
     }
 }
 
-@Test("A monitor going down opens an incident, and coming back up closes it")
+@Test("A monitor going down opens an incident, coming back up recovers it, and a relapse reopens it")
 func incidents() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let owner = try await makeUser("owner@vigie.test", in: repo)
@@ -38,13 +38,17 @@ func incidents() async throws {
         try await UptimeContext(repo: repo, mailer: TestDelivery()).record("down", for: monitors.get(id))
         #expect(try await incidents().map { $0.endedAt == nil } == [true])
 
-        // Back up: the incident closes. Down again: a second one opens.
+        // Back up: the incident recovers, and stays open for its cause.
         try await UptimeContext(repo: repo, mailer: TestDelivery()).record("up", latency: 42, for: monitors.get(id))
         try await UptimeContext(repo: repo, mailer: TestDelivery()).record("up", latency: 42, for: monitors.get(id))
+        let recovered = try await incidents()
+        #expect(recovered.map(\.isRecovered) == [true])
+        #expect(recovered.first.flatMap { $0.endedAt.map { $0 >= recovered[0].startedAt } } == true)
+        #expect(recovered.first?.isClosed == false)
+
+        // Down again within the hour: the same incident reopens (IncidentFeedTests).
         try await UptimeContext(repo: repo, mailer: TestDelivery()).record("down", for: monitors.get(id))
-        let both = try await incidents()
-        #expect(both.map { $0.endedAt == nil } == [false, true])
-        #expect(both.first.flatMap { $0.endedAt.map { $0 >= both[0].startedAt } } == true)
+        #expect(try await incidents().map(\.isRecovered) == [false])
     }
 }
 

@@ -49,6 +49,8 @@ struct SendWebhookJob: RoostJob {
     struct Parameters: Codable, Sendable {
         let url: String
         let text: String
+        /// The incident whose feed records the delivery. Absent from jobs queued before the war room.
+        var incidentId: UUID? = nil
     }
 
     static var retryStrategy: RetryStrategy {
@@ -59,7 +61,7 @@ struct SendWebhookJob: RoostJob {
         .seconds(15)
     }
 
-    func execute(parameters: Parameters, context _: JobContext) async throws {
+    func execute(parameters: Parameters, context: JobContext) async throws {
         guard let url = URL(string: parameters.url) else { return }
         var request = URLRequest(url: url, timeoutInterval: 10)
         request.httpMethod = "POST"
@@ -70,6 +72,11 @@ struct SendWebhookJob: RoostJob {
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200 ..< 300).contains(status) else {
             throw URLError(.badServerResponse)
         }
+        guard let incident = parameters.incidentId else { return }
+        // Only the host: a webhook's path often holds its secret. An entry that can't be
+        // written doesn't send the webhook again.
+        try? await IncidentLog.write(.alertDelivered, body: "Webhook delivered to \(url.host ?? "its host")", incident: incident, in: context.repo())
+        await IncidentEvent.broadcast(incident)
     }
 
     static func payload(_ text: String, for url: URL) -> [String: String] {

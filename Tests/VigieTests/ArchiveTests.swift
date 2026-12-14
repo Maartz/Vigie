@@ -4,11 +4,13 @@ import RoostTest
 import Testing
 @testable import Vigie
 
-private func incident(of monitor: Monitor, ended: Bool, in repo: any Repo) async throws -> Incident {
+private func incident(of monitor: Monitor, ended: Bool, closed: Bool = false, in repo: any Repo) async throws -> Incident {
     var incident = Incident()
     incident.monitorId = monitor.id
     incident.startedAt = .now.addingTimeInterval(-600)
     incident.endedAt = ended ? .now.addingTimeInterval(-60) : nil
+    incident.closedAt = closed ? .now : nil
+    incident.cause = closed ? "A bad deploy" : nil
     return try await repo.insert(incident)
 }
 
@@ -18,7 +20,7 @@ func archivedMonitorsLeaveTheList() async throws {
         let rex = try await makeUser("rex@vigie.test", in: repo)
         let shop = try await makeMonitor("Shop", for: rex, in: repo)
         let blog = try await makeMonitor("Blog", for: rex, in: repo)
-        let outage = try await incident(of: shop, ended: true, in: repo)
+        let outage = try await incident(of: shop, ended: true, closed: true, in: repo)
         let context = try await monitors(of: rex, in: repo)
 
         try await context.archive(shop.id, reason: "The shop closed")
@@ -83,16 +85,22 @@ func archiveIsAudited() async throws {
     }
 }
 
-@Test("A monitor whose incident is ongoing isn't archived")
-func ongoingIncidentBlocksArchive() async throws {
+@Test("A monitor waits for its incidents to be closed, recovered or not, before it's archived")
+func archiveWaitsForClosure() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let rex = try await makeUser("rex@vigie.test", in: repo)
-        let shop = try await makeMonitor("Shop", for: rex, in: repo)
-        _ = try await incident(of: shop, ended: false, in: repo)
         let context = try await monitors(of: rex, in: repo)
-        let error = await #expect(throws: ValidationErrors.self) { try await context.archive(shop.id, reason: "The shop closed") }
-        #expect(messages(error) == ["Its incident is ongoing: archive it once the incident ends"])
-        #expect(try await !context.get(shop.id).isArchived)
+        for ended in [false, true] {
+            let site = try await makeMonitor(ended ? "Recovered" : "Down", for: rex, in: repo)
+            _ = try await incident(of: site, ended: ended, in: repo)
+            let error = await #expect(throws: ValidationErrors.self) { try await context.archive(site.id, reason: "Retired") }
+            #expect(messages(error) == ["Close its incident first"])
+            #expect(try await !context.get(site.id).isArchived)
+        }
+        let closed = try await makeMonitor("Closed", for: rex, in: repo)
+        _ = try await incident(of: closed, ended: false, closed: true, in: repo)
+        try await context.archive(closed.id, reason: "Shut down for good")
+        #expect(try await context.get(closed.id).isArchived)
     }
 }
 
@@ -158,13 +166,13 @@ func archivingFromThePages() async throws {
         #expect(await page.html.contains("by ada@vigie.test.</strong> The shop closed Vigie no longer checks it."))
         #expect(await !page.html.contains("?archive"))
 
-        // From Blog's page, the ongoing incident refuses, in the modal.
+        // From Blog's page, its open incident refuses, in the modal.
         let blogs = try await connect(
             MonitorLive(), at: "/monitors/\(blog.id)?archive", as: ada, in: acme.id, repo: repo, parameters: ["id": blog.id.uuidString]
         )
         #expect(await blogs.html.contains("Archive Blog?"))
         _ = try await blogs.handle(LiveEvent(name: "archive", values: ["reason": ["Retired"]]))
-        #expect(await blogs.html.contains("Its incident is ongoing: archive it once the incident ends"))
+        #expect(await blogs.html.contains("Close its incident first"))
         #expect(try await repo.get(Monitor.self, id: blog.id)?.isArchived == false)
     }
 }
