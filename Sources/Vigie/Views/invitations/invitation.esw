@@ -1,0 +1,38 @@
+<main class="auth">
+    <a class="brand" href="/">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="14" cy="14" r="3"/><path d="M8 14a6 6 0 0 1 6-6"/><path d="M3 14A11 11 0 0 1 14 3"/><path d="M20 14a6 6 0 0 1-6 6"/><path d="M25 14a11 11 0 0 1-11 11"/></svg>
+        Vigie
+    </a>
+    <section class="card">
+        <% if isStale { %>
+        <div>
+            <h1>This invitation no longer works</h1>
+            <p class="muted">It expired, was already used, or an admin revoked it. Ask an admin of the organization for a new one.</p>
+        </div>
+        <a class="btn" href="/">Go to Vigie</a>
+        <% } else { %>
+        <div>
+            <p class="eyebrow">Invitation</p>
+            <h1>Join <%= organization %></h1>
+            <p class="muted"><%= inviter %> invited <strong><%= email %></strong> as <%= invitedAs %>. <%= duty %></p>
+        </div>
+        <% if isWelcome { %>
+        <div class="form-stack">
+            <a class="btn primary" href="/auth/register?invitation=<%= token %>">Create your account</a>
+            <p class="muted small center">Already on Vigie as <%= email %>? <a href="/auth/login">Log in</a>, and you'll come back here.</p>
+        </div>
+        <% } %>
+        <% if isJoin { %>
+        <.form action={"/invitations/\(token)"} method="post" class="form-stack">
+            <.button primary>Join <%= organization %></.button>
+        </.form>
+        <% } %>
+        <% if isOtherAccount { %>
+        <p role="alert" class="error">You're logged in as <%= reader %>. This invitation is for <%= email %>: log out, then open the link again.</p>
+        <.form action="/auth/logout" method="delete" class="form-stack">
+            <.button>Log out</.button>
+        </.form>
+        <% } %>
+        <% } %>
+    </section>
+</main>

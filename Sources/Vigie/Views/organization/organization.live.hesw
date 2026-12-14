@@ -7,14 +7,18 @@
         </div>
         <div class="header-actions">
             <a class="btn" href="/organization?new" esw-patch>New organization</a>
-            <a class="btn primary" :if={canManage} href="/organization?rename" esw-patch>Rename</a>
+            <a class="btn" :if={canManage} href="/organization?rename" esw-patch>Rename</a>
+            <a class="btn primary" :if={canManage} href="/organization?invite" esw-patch>Invite</a>
         </div>
     </div>
 
     <div class="alert" role="alert" :if={canManage && noResponder}>
         <.icon name="alert" />
-        <p><strong>Nobody gets alerts.</strong>Only responders receive incident and certificate alerts. Make a member a responder.</p>
+        <p><strong>Nobody gets alerts.</strong>Only responders receive incident and certificate alerts. Invite one, or make a member a responder.</p>
     </div>
+
+    <p class="flash" role="status" :if={notice != nil}>{notice ?? ""}</p>
+    <p class="flash error" role="alert" :if={problem != nil}>{problem ?? ""}</p>
 
     <section class="card flush">
         <table class="table members">
@@ -40,6 +44,31 @@
                     <td class="row-actions" :if={canManage}>
                         <a class="btn small" href={"/organization?role=\(item.membership.id)"} esw-patch aria-label={"Change the role of \(item.user.email)"}>Change role</a>
                         <a class="btn small danger" href={"/organization?deactivate=\(item.membership.id)"} esw-patch aria-label={"Deactivate \(item.user.email)"}>Deactivate</a>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section class="card flush" :if={canManage && !invitations.isEmpty}>
+        <div class="section-header">
+            <h2>Invited</h2>
+            <span class="muted">They join when they accept the email's link. Only admins see this list.</span>
+        </div>
+        <table class="table members">
+            <tbody>
+                <tr :for={invitation in invitations} :key={invitation.id} class={invitation.isPending() ? "" : "deactivated"}>
+                    <td style="width: 42%">
+                        <div class="member-name">
+                            <strong>{invitation.email}</strong>
+                            <span class="tag" :if={invitation.external}>External</span>
+                        </div>
+                    </td>
+                    <td style="width: 18%"><span class={"role \(invitation.role.rawValue)"}>{roleName(invitation.role)}</span></td>
+                    <td style="width: 16%" class="muted">{status(invitation)}</td>
+                    <td class="row-actions">
+                        <button class="btn small" type="button" esw-click="resend" esw-value-id={invitation.id.uuidString} aria-label={"Send the invitation to \(invitation.email) again"}>Resend</button>
+                        <a class="btn small danger" href={"/organization?revoke=\(invitation.id)"} esw-patch aria-label={"Revoke the invitation to \(invitation.email)"}>Revoke</a>
                     </td>
                 </tr>
             </tbody>
@@ -98,6 +127,25 @@
                 <button class="btn primary" type="submit">Create organization</button>
             </div>
         </.form>
+
+        <form :if={inviting} class="form-stack" method="post" esw-submit="invite">
+            <div class="field"><.input field={form["email"]} label="Email" type="email" placeholder="alice@example.com" required={true} /></div>
+            <div class="field"><.select field={form["role"]} label="Role" options={OrganizationView.roles} /></div>
+            <div class="field"><.input field={form["external"]} label="External: works outside your company" type="checkbox" /></div>
+            <p class="muted">Vigie emails them a link that works once, for a week.</p>
+            <div class="modal-actions">
+                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <button class="btn primary" type="submit">Send invitation</button>
+            </div>
+        </form>
+
+        <form :if={revoking} class="form-stack" method="post" esw-submit="revoke">
+            <p class="muted">The link in their email stops working. You can invite them again later.</p>
+            <div class="modal-actions">
+                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <button class="btn danger" type="submit">Revoke</button>
+            </div>
+        </form>
 
         <form :if={changingRole} class="form-stack" method="post" esw-submit="change_role">
             <div class="field"><.select field={form["role"]} label="Role" options={OrganizationView.roles} /></div>

@@ -11,13 +11,36 @@ struct AccountsContext: Sendable {
     let repo: any Repo
     static let sessionLifetime: TimeInterval = 24 * 60 * 60
 
+    /// Creates the account and its organization, which the new user administers.
     func register(email: String, password: String, organization: String) async throws -> (User, String) {
-        let email = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let organization = organization.trimmingCharacters(in: .whitespacesAndNewlines)
         var errors = ValidationErrors()
         if let problem = OrganizationsContext.nameProblem(organization) {
             errors.add(field: "organization", problem)
         }
+        let (user, token, _) = try await create(email: email, password: password, errors: errors) { user, transaction in
+            try await OrganizationsContext(repo: transaction).create(name: organization, admin: user)
+        }
+        return (user, token)
+    }
+
+    /// Creates the account of someone invited, who joins the invitation's organization
+    /// instead of starting one.
+    func register(email: String, password: String, invitation: String) async throws -> (User, String, Membership) {
+        let result = try await create(email: email, password: password, errors: ValidationErrors()) { user, transaction in
+            try await InvitationsContext.join(token: invitation, as: user, in: transaction)
+        }
+        await MembersContext.announce(result.2.organizationId, repo: repo)
+        return result
+    }
+
+    /// Creates the user and a session token, then runs `then` in the same transaction.
+    private func create<T: Sendable>(
+        email: String, password: String, errors: ValidationErrors,
+        then: @escaping @Sendable (User, any Repo) async throws -> T
+    ) async throws -> (User, String, T) {
+        let email = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var errors = errors
         if email.isEmpty || !email.contains("@") {
             errors.add(field: "email", "Enter a valid email address")
         }
@@ -32,14 +55,14 @@ struct AccountsContext: Sendable {
         let hash = try Auth.hashPassword(password)
         let token = Auth.generateToken()
         do {
-            return try await repo.transaction { transaction in
+            return try await repo.atomically { transaction in
                 var user = User()
                 user.email = email
                 user.hashedPassword = hash
                 let created = try await transaction.insert(user)
-                _ = try await OrganizationsContext(repo: transaction).create(name: organization, admin: created)
+                let outcome = try await then(created, transaction)
                 try await Self.store(token: token, userId: created.id, in: transaction)
-                return (created, token)
+                return (created, token, outcome)
             }
         } catch {
             // The unique constraint also handles concurrent registrations.

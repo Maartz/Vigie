@@ -7,6 +7,8 @@ enum OrganizationModal: Sendable {
     case role(Member, FormValues)
     case deactivate(Member, FormValues)
     case reactivate(Member, FormValues)
+    case invite(FormValues)
+    case revoke(Invitation)
 
     /// The modal of `location`, or nil when it opens none for this reader.
     init?(_ location: LiveLocation, page: OrganizationView) {
@@ -19,6 +21,12 @@ enum OrganizationModal: Sendable {
             self = .newOrganization
         } else if !page.canManage {
             return nil
+        } else if location.query["invite"] != nil {
+            self = .invite(FormValues(["role": Membership.Role.responder.rawValue]))
+        } else if let invitation = location.value("revoke").flatMap(UUID.init(uuidString:)).flatMap({ id in
+            page.invitations.first { $0.id == id }
+        }) {
+            self = .revoke(invitation)
         } else if location.query["rename"] != nil {
             self = .rename(FormValues(["name": page.organization.name]))
         } else if let target = member("role"), target.membership.isActive {
@@ -36,14 +44,14 @@ enum OrganizationModal: Sendable {
     var target: Member? {
         switch self {
         case let .role(member, _), let .deactivate(member, _), let .reactivate(member, _): member
-        case .rename, .newOrganization: nil
+        case .rename, .newOrganization, .invite, .revoke: nil
         }
     }
 
     var form: FormValues {
         switch self {
-        case let .rename(form), let .role(_, form), let .deactivate(_, form), let .reactivate(_, form): form
-        case .newOrganization: FormValues([:])
+        case let .rename(form), let .role(_, form), let .deactivate(_, form), let .reactivate(_, form), let .invite(form): form
+        case .newOrganization, .revoke: FormValues([:])
         }
     }
 
@@ -51,7 +59,8 @@ enum OrganizationModal: Sendable {
     func with(_ form: FormValues) -> OrganizationModal {
         switch self {
         case .rename: .rename(form)
-        case .newOrganization: self
+        case .newOrganization, .revoke: self
+        case .invite: .invite(form)
         case let .role(member, _): .role(member, form)
         case let .deactivate(member, _): .deactivate(member, form)
         case let .reactivate(member, _): .reactivate(member, form)
@@ -63,6 +72,9 @@ enum OrganizationModal: Sendable {
     func refreshed(in page: OrganizationView) -> OrganizationModal? {
         if case .newOrganization = self { return self }
         guard page.canManage else { return nil }
+        if case let .revoke(invitation) = self {
+            return page.invitations.first { $0.id == invitation.id }.map(OrganizationModal.revoke)
+        }
         guard let target else { return self }
         guard let fresh = page.members.first(where: { $0.membership.id == target.membership.id }) else { return nil }
         switch self {
@@ -83,9 +95,15 @@ struct OrganizationView {
     let members: [Member]
     /// The reader.
     let me: Member
+    /// The open invitations, which only admins see.
+    var invitations: [Invitation] = []
     /// Nobody receives the organization's alerts.
     var noResponder = false
     var modal: OrganizationModal? = nil
+    /// What the last action did, such as sending an invitation.
+    var notice: String? = nil
+    /// Why the last action failed, outside a modal.
+    var problem: String? = nil
 
     var canManage: Bool {
         me.can(.manageMembers)
@@ -110,6 +128,8 @@ struct OrganizationView {
         case let .role(member, _)?: "Change the role of \(member.user.email)"
         case let .deactivate(member, _)?: "Deactivate \(member.user.email)?"
         case let .reactivate(member, _)?: "Reactivate \(member.user.email)"
+        case .invite?: "Invite a member"
+        case let .revoke(invitation)?: "Revoke the invitation to \(invitation.email)?"
         case nil: ""
         }
     }
@@ -132,6 +152,21 @@ struct OrganizationView {
 
     var reactivating: Bool {
         if case .reactivate? = modal { true } else { false }
+    }
+
+    var inviting: Bool {
+        if case .invite? = modal { true } else { false }
+    }
+
+    var revoking: Bool {
+        if case .revoke? = modal { true } else { false }
+    }
+
+    /// "Invited by ada@acme.test · expires Dec 20, 2026", or "Expired".
+    func status(_ invitation: Invitation) -> String {
+        let inviter = members.first { $0.user.id == invitation.invitedBy }?.user.email ?? "an admin"
+        guard invitation.isPending() else { return "Invited by \(inviter) · expired" }
+        return "Invited by \(inviter) · expires \(invitation.expiresAt.formatted(date: .abbreviated, time: .omitted))"
     }
 
     var form: FormValues {

@@ -35,6 +35,7 @@ struct Vigie: RoostApp {
             CreateMonitorCertificates()
             CreateOrganizations()
             CreateAuditEvents()
+            CreateInvitations()
             // roost:migrations
         }
     }
@@ -84,6 +85,7 @@ struct Vigie: RoostApp {
                     return conn.putFlash(.error, message).redirect(to: "/organization?new")
                 }
             }
+            POST("/invitations/:token", InvitationController.self, .accept)
             POST("/organizations/:id/current") { conn in
                 guard let id = conn.params["id"].flatMap(UUID.init(uuidString:)),
                       try await Member.of(conn, in: id) != nil
@@ -94,6 +96,8 @@ struct Vigie: RoostApp {
                 return conn.putSessionValue(OrganizationsContext.sessionKey, id.uuidString).redirect(to: "/monitors")
             }
         }
+        // Anyone with the link reads the invitation; joining needs to be logged in.
+        GET("/invitations/:token", InvitationController.self, .show)
         live("/status/:id", StatusLive(), title: "Status")
         GET("/", PageController.self, .home)
         // For the host's health check: answers only when the database does.

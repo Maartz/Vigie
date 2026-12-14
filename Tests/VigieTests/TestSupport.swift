@@ -86,19 +86,23 @@ struct Connected<Page: LivePage>: Interactive {
     }
 }
 
-/// The request of `user` working in `organization`, at `url`.
-func request(_ url: String, as user: User, in organization: UUID, repo: any Repo) -> Connection {
+/// The request of `user` working in `organization`, at `url`. Its mail goes to `mailer`.
+func request(
+    _ url: String, as user: User, in organization: UUID, repo: any Repo, mailer: any MailDelivery = TestDelivery()
+) -> Connection {
     Connection(request: HTTPRequest(method: .get, scheme: "http", authority: "vigie.test", path: url))
         .assign(RepositoryKey.self, value: repo)
+        .assign(MailerKey.self, value: mailer)
         .setCurrentUser(user)
         .putSessionValue(OrganizationsContext.sessionKey, organization.uuidString)
 }
 
 /// `page` as `user` opens it at `url`, connected.
 func connect<Page: LivePage>(
-    _ page: Page, at url: String, as user: User, in organization: UUID, repo: any Repo
+    _ page: Page, at url: String, as user: User, in organization: UUID, repo: any Repo,
+    mailer: any MailDelivery = TestDelivery()
 ) async throws -> LiveSession<Connected<Page>> {
-    let conn = request(url, as: user, in: organization, repo: repo)
+    let conn = request(url, as: user, in: organization, repo: repo, mailer: mailer)
     let session = try await LiveSession(view: Connected(page: page, conn: conn), context: LiveContext(location: LiveLocation(url: url)))
     _ = try await session.connect()
     return session

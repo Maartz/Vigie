@@ -1,9 +1,9 @@
 import Roost
 
 /// The current organization: its name and its members. Every member reads it. Admins
-/// rename it and change members in modals the URL opens: `?rename`, `?role=<membership>`,
-/// `?deactivate=<membership>` and `?reactivate=<membership>`. Anyone can start a new
-/// organization from `?new`.
+/// rename it, invite people and change members in modals the URL opens: `?rename`,
+/// `?invite`, `?revoke=<invitation>`, `?role=<membership>`, `?deactivate=<membership>` and
+/// `?reactivate=<membership>`. Anyone can start a new organization from `?new`.
 struct OrganizationLive: LivePage {
     typealias Info = OrganizationEvent
 
@@ -12,6 +12,8 @@ struct OrganizationLive: LivePage {
         /// nil once the reader's membership has ended while the page was open.
         var page: OrganizationView?
         var modal: OrganizationModal?
+        var notice: String?
+        var problem: String?
     }
 
     func title(_ state: State) -> String? {
@@ -51,10 +53,33 @@ struct OrganizationLive: LivePage {
             return State(organizationId: state.organizationId)
         }
         let members = MembersContext(member: member, repo: conn.repo())
+        let invitations = InvitationsContext(conn)
         let values = event.values.compactMapValues(\.first)
         let reason = values["reason"] ?? ""
+        var next = state
+        next.notice = nil
+        next.problem = nil
         do {
             switch (event.name, state.modal) {
+            case ("invite", .invite?):
+                let (invitation, _) = try await invitations.invite(
+                    email: values["email"] ?? "", role: Self.role(values), external: values["external"] == "true", by: member
+                )
+                next.notice = "Invitation sent to \(invitation.email)."
+            case ("resend", _):
+                guard let id = values["id"].flatMap(UUID.init(uuidString:)),
+                      let invitation = state.page?.invitations.first(where: { $0.id == id })
+                else { throw LiveError.invalidEvent }
+                do {
+                    try await invitations.invite(email: invitation.email, role: invitation.role, external: invitation.external, by: member)
+                } catch let errors as ValidationErrors {
+                    next.problem = (errors.fieldErrors.values.flatMap { $0 } + errors.modelErrors).joined(separator: ". ")
+                    return next
+                }
+                next.notice = "Invitation sent again to \(invitation.email)."
+            case let ("revoke", .revoke(invitation)?):
+                try await invitations.revoke(invitation.id, by: member)
+                next.notice = "The invitation to \(invitation.email) no longer works."
             case ("rename", .rename?):
                 _ = try await OrganizationsContext(repo: conn.repo()).rename(state.organizationId, to: values["name"] ?? "", by: member)
             case let ("change_role", .role(target, _)?):
@@ -72,17 +97,20 @@ struct OrganizationLive: LivePage {
                 throw LiveError.invalidEvent
             }
         } catch let errors as ValidationErrors {
-            var next = state
             next.modal = state.modal?.with(FormValues(values, errors: errors))
             return next
         }
-        try LiveNavigation.patch(to: "/organization")
-        return try await Self.reload(state, conn)
+        if state.modal != nil {
+            try LiveNavigation.patch(to: "/organization")
+        }
+        return try await Self.reload(next, conn)
     }
 
     func render(_ state: State) -> ESWLiveRender {
         guard var page = state.page else { return AccessRemovedView().render() }
         page.modal = state.modal
+        page.notice = state.notice
+        page.problem = state.problem
         return page.render()
     }
 
@@ -108,8 +136,10 @@ struct OrganizationLive: LivePage {
             throw NexusHTTPError(.notFound, message: "No organization here")
         }
         let members = MembersContext(member: member, repo: repo)
+        let invitations = member.can(.manageMembers) ? try await InvitationsContext(repo: repo).open(in: organization.id) : []
         return try await OrganizationView(
-            organization: organization, members: members.list(), me: member, noResponder: !members.hasActiveResponder()
+            organization: organization, members: members.list(), me: member, invitations: invitations,
+            noResponder: !members.hasActiveResponder()
         )
     }
 }

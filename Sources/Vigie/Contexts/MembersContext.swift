@@ -105,7 +105,7 @@ struct MembersContext {
                 subject: ("membership", membershipId.uuidString), details: details, reason: reason, in: tx
             )
         }
-        await announce()
+        await Self.announce(organizationId, repo: repo)
     }
 
     private static func keepAnAdmin(besides target: Membership, in tx: any Repo) async throws {
@@ -125,11 +125,10 @@ struct MembersContext {
     }
 
     /// The organization's open pages check their reader's membership again, which may have
-    /// just changed or ended: the organization's own pages, and its monitors' pages.
-    private func announce() async {
+    /// just started, changed or ended: the organization's own pages, and its monitors' pages.
+    static func announce(_ organizationId: UUID, repo: any Repo) async {
         await OrganizationEvent.broadcast(organizationId)
         await vigiePubSub.broadcast(MonitorEvent.checked, to: MonitorEvent.topic(organizationId))
-        let organizationId = organizationId
         let monitors = (try? await repo.query(Monitor.self).where { $0.organizationId == organizationId }.all()) ?? []
         for monitor in monitors {
             await vigiePubSub.broadcast(MonitorEvent.checked, to: MonitorEvent.topic(monitor: monitor.id))

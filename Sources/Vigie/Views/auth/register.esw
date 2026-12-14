@@ -5,19 +5,35 @@
     </a>
     <section class="card">
         <div>
+            <% if invitation != nil { %>
+            <p class="eyebrow">Invitation</p>
+            <h1>Join <%= joining %></h1>
+            <p class="muted">Create your account to accept the invitation.</p>
+            <% } else { %>
             <h1>Create your account</h1>
             <p class="muted">Watch your sites every minute, and hear about it when one goes down.</p>
+            <% } %>
         </div>
         <% if let error { %>
         <p role="alert" class="error"><%= error %></p>
         <% } %>
         <.form action="/auth/register" method="post" class="form-stack">
+            <% if let invitation { %>
+            <input type="hidden" name="invitation" value="<%= invitation %>">
+            <label>Email<input type="email" name="email" value="<%= email %>" autocomplete="email" readonly></label>
+            <p class="muted small">The invitation is for this email.</p>
+            <% } else { %>
             <label>Email<input type="email" name="email" value="<%= email %>" autocomplete="email" required></label>
+            <% } %>
             <label>Password<input type="password" name="password" autocomplete="new-password" required minlength="8"></label>
             <p class="muted small">At least 8 characters.</p>
+            <% if invitation == nil { %>
             <label>Organization<input type="text" name="organization" value="<%= organization %>" autocomplete="organization" required></label>
             <p class="muted small">Your team or company. You'll be its admin, and can invite the people who respond to incidents.</p>
             <.button primary>Create account</.button>
+            <% } else { %>
+            <.button primary>Create account and join</.button>
+            <% } %>
         </.form>
     </section>
     <p class="muted center">Already have an account? <a href="/auth/login">Log in</a></p>
