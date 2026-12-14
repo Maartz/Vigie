@@ -18,6 +18,31 @@ enum IncidentLog {
         _ = try await tx.insert(entry)
     }
 
+    /// When the incident's monitor was down, from its feed: from each opening or relapse to
+    /// the next recovery. Closing without recovery ends the last outage, since the
+    /// responder declared the site gone; an outage still going ends at `now`.
+    static func outages(in entries: [IncidentEntry], until now: Date = .now) -> [DateInterval] {
+        var outages: [DateInterval] = []
+        var down: Date?
+        for entry in entries {
+            switch entry.kind {
+            case .opened, .downAgain:
+                down = down ?? entry.createdAt
+            case .recovered, .closedUnrecovered:
+                if let start = down {
+                    outages.append(DateInterval(start: start, end: max(start, entry.createdAt)))
+                    down = nil
+                }
+            default:
+                break
+            }
+        }
+        if let start = down {
+            outages.append(DateInterval(start: start, end: max(start, now)))
+        }
+        return outages
+    }
+
     /// The feed, oldest first.
     static func entries(of incident: UUID, in repo: any Repo) async throws -> [IncidentEntry] {
         try await repo.query(IncidentEntry.self)

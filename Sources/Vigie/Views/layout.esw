@@ -19,6 +19,7 @@
                 <a href="/monitors" aria-current="<%= current("/monitors") %>">Monitors</a>
                 <% if let organization { %>
                 <a href="/status/<%= organization.id %>" aria-current="<%= current("/status") %>">Status page</a>
+                <a href="/reports" aria-current="<%= current("/reports") %>">Reports</a>
                 <a href="/organization" aria-current="<%= current("/organization") %>">Organization</a>
                 <% } %>
                 <% if canViewAudit { %>

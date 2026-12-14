@@ -1,0 +1,54 @@
+<main class="container">
+    <div class="page-header">
+        <div>
+            <h1>Uptime report</h1>
+            <p><%= report.month.name %>, in UTC.<% if report.isPartial { %> So far: the month isn't over.<% } %></p>
+        </div>
+        <div class="header-actions">
+            <a class="btn primary" href="<%= csvPath %>">Download CSV</a>
+        </div>
+    </div>
+
+    <nav class="month-nav" aria-label="Months">
+        <% if let previous { %><a href="/reports/<%= previous.slug %>">← <%= previous.name %></a><% } %>
+        <span class="nav-spacer"></span>
+        <% if let next { %><a href="/reports/<%= next.slug %>"><%= next.name %> →</a><% } %>
+    </nav>
+
+    <% if report.lines.isEmpty { %>
+    <section class="card empty">
+        <h2>No monitors this month</h2>
+        <p class="muted">Monitors you add show up in the report of their month.</p>
+    </section>
+    <% } else { %>
+    <section class="card flush">
+        <table class="table report">
+            <thead>
+                <tr>
+                    <th scope="col">Monitor</th>
+                    <th scope="col" class="num">Uptime</th>
+                    <th scope="col" class="num">Downtime</th>
+                    <th scope="col" class="num">Incidents</th>
+                    <th scope="col" class="num">Longest outage</th>
+                </tr>
+            </thead>
+            <tbody>
+                <% for line in report.lines { %>
+                <tr>
+                    <td>
+                        <a href="/monitors/<%= line.monitor.id %>"><%= line.monitor.name %></a>
+                        <% if line.monitor.isArchived { %><span class="tag">Archived</span><% } %>
+                        <span class="muted small mono target"><%= line.monitor.target %></span>
+                    </td>
+                    <td class="<%= uptimeClass(line) %>"><%= line.uptimeText %></td>
+                    <td class="num"><%= downtime(line) %></td>
+                    <td class="num"><%= line.incidents %></td>
+                    <td class="num"><%= longest(line) %></td>
+                </tr>
+                <% } %>
+            </tbody>
+        </table>
+    </section>
+    <% } %>
+    <p class="muted small">Downtime runs from each outage's start to its recovery, as the incidents' feeds record them. Admins get last month's report by mail on the 1st.</p>
+</main>

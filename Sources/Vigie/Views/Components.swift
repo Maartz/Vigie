@@ -100,7 +100,14 @@ extension Date {
 
     /// The time from this date to `end`, such as how long an incident lasted.
     func elapsed(until end: Date) -> String {
-        let minutes = max(Int(end.timeIntervalSince(self) / 60), 1)
+        end.timeIntervalSince(self).spoken
+    }
+}
+
+extension TimeInterval {
+    /// Such as "2 h 5 min", never less than a minute.
+    var spoken: String {
+        let minutes = Swift.max(Int(self / 60), 1)
         return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
     }
 }

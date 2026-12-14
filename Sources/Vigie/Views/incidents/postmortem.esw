@@ -1,0 +1,54 @@
+<main class="container narrow postmortem">
+    <div class="page-header">
+        <div>
+            <p class="crumbs no-print"><a href="<%= roomPath %>">War room</a> / Post-mortem</p>
+            <p class="eyebrow">Post-mortem</p>
+            <h1><%= postmortem.title %></h1>
+        </div>
+        <div class="header-actions no-print">
+            <button class="btn" type="button" onclick="window.print()">Print or save as PDF</button>
+            <a class="btn primary" href="<%= markdownPath %>">Download Markdown</a>
+        </div>
+    </div>
+
+    <section class="card">
+        <dl class="facts">
+            <dt>Monitor</dt><dd><%= postmortem.monitor.name %>, <span class="mono"><%= postmortem.monitor.target %></span></dd>
+            <dt>Started</dt><dd><%= postmortem.started %></dd>
+            <dt>Recovered</dt><dd><%= postmortem.recovered %></dd>
+            <dt>Down for</dt><dd><%= postmortem.downtime %></dd>
+            <dt>Closed</dt><dd><%= postmortem.closed %></dd>
+            <dt>Taken by</dt><dd><%= postmortem.takers %></dd>
+            <dt>Alerts delivered</dt><dd><%= postmortem.alertsDelivered %></dd>
+        </dl>
+    </section>
+
+    <section class="card">
+        <h2>Cause</h2>
+        <p class="prose"><%= postmortem.cause %></p>
+    </section>
+
+    <% if !postmortem.participants.isEmpty { %>
+    <section class="card">
+        <h2>Who took part</h2>
+        <ul class="plain">
+            <% for participant in postmortem.participants { %><li><%= participant %></li><% } %>
+        </ul>
+    </section>
+    <% } %>
+
+    <section class="card flush">
+        <h2 class="card-title">Timeline (UTC)</h2>
+        <ol class="feed">
+            <% for line in postmortem.timeline { %>
+            <li class="entry">
+                <time class="mono"><%= line.time %></time>
+                <div class="entry-body">
+                    <p class="entry-author"><strong><%= line.author %></strong></p>
+                    <p class="entry-text"><%= line.text %></p>
+                </div>
+            </li>
+            <% } %>
+        </ol>
+    </section>
+</main>

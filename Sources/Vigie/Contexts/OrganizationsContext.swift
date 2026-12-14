@@ -83,6 +83,16 @@ struct OrganizationsContext {
         return memberships.compactMap { membership in organizations.first { $0.id == membership.organizationId }}
     }
 
+    func adminEmails(of organizationId: UUID) async throws -> [String] {
+        let admins = try await repo.query(Membership.self)
+            .where { $0.organizationId == organizationId && $0.role == Membership.Role.admin && $0.deactivatedAt.isNull() }.all()
+
+        guard !admins.isEmpty else { return [] }
+        return try await repo.query(User.self)
+            .where { $0.id.in(admins.map(\.userId)) }
+            .orderBy(\.email, .asc).all().map(\.email)
+    }
+
     func responderEmails(of organizationId: UUID) async throws -> [String] {
         let responders = try await repo.query(Membership.self)
             .where { $0.organizationId == organizationId && $0.role == Membership.Role.responder && $0.deactivatedAt.isNull() }.all()

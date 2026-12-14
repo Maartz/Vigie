@@ -322,7 +322,7 @@ details.archived[open] > summary h2::before { transform: rotate(90deg); }
 .presence .avatars { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .avatar { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px; border-radius: 999px; background: var(--surface-2); font-size: 13px; color: var(--text-2); }
 .avatar .initials { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--line-strong); color: var(--text); font-weight: 600; font-size: 12px; }
-.avatar.responder .initials { background: var(--up-soft); color: var(--up-text); }
+.avatar.responder .initials { background: var(--up-soft); color: var(--up-text, var(--up)); }
 .avatar.admin .initials { background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--accent); }
 .room-controls { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .alert.closed-note { border-color: var(--line-strong); background: var(--surface-2); }
@@ -338,3 +338,30 @@ details.archived[open] > summary h2::before { transform: rotate(90deg); }
 .entry.action .entry-text { color: var(--text); font-weight: 500; }
 .incidents .tag.open { background: var(--down-soft); color: var(--down-text); }
 @media (max-width: 640px) { .feed .entry { grid-template-columns: 1fr; gap: 4px; } }
+
+/* Exports */
+.export-form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.export-form .field { flex: none; }
+input[type="date"] {
+    height: 44px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong);
+    background: var(--bg); color: var(--text); font: 14px var(--sans); color-scheme: dark;
+}
+.light input[type="date"] { color-scheme: light; }
+.alert.closed-note { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.alert.closed-note p { margin: 0; }
+.month-nav { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; font-size: 14px; }
+.table .num { text-align: right; white-space: nowrap; }
+.table.report .target { display: block; margin-top: 2px; }
+.down-text { color: var(--down-text, var(--down)); }
+.postmortem .facts { display: grid; grid-template-columns: 160px 1fr; gap: 10px 16px; margin: 0; }
+.postmortem .facts dt { color: var(--muted); font-size: 14px; }
+.postmortem .facts dd { margin: 0; }
+.postmortem .prose { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.postmortem .card-title { padding: 16px 20px 0; margin: 0; }
+.postmortem ul.plain { margin: 0; padding-left: 18px; }
+@media print {
+    .nav, .flashes, .no-print { display: none !important; }
+    body { background: #fff; }
+    .card { box-shadow: none; break-inside: avoid; }
+    .postmortem.container { max-width: none; padding: 0; }
+}

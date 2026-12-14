@@ -66,7 +66,9 @@ struct Vigie: RoostApp {
         [schedule(CheckAllMonitorsJob.self, parameters: .init(), cron: "* * * * *"),
          schedule(RetryMonitorAlertsJob.self, parameters: .init(), cron: "* * * * *"),
          schedule(PruneChecksJob.self, parameters: .init(), cron: "0 3 * * *"),
-         schedule(CheckAllCertificatesJob.self, parameters: .init(), cron: "* * * * *")]
+         schedule(CheckAllCertificatesJob.self, parameters: .init(), cron: "* * * * *"),
+         // 07:00 UTC on the 1st: last month's uptime report, to each organization's admins.
+         schedule(MonthlyReportJob.self, parameters: .init(), cron: "0 7 1 * *")]
     }
 
     var layout: HTMLLayout? {
@@ -87,7 +89,12 @@ struct Vigie: RoostApp {
             live("/monitors", MonitorsLive(), title: "Monitors")
             live("/monitors/:id", MonitorLive(), title: "Monitor")
             live("/incidents/:id", IncidentLive(), title: "Incident")
+            GET("/incidents/:id/postmortem", IncidentController.self, .postmortem)
+            GET("/incidents/:id/postmortem.md", IncidentController.self, .markdown)
             live("/audit", AuditLive(), title: "Audit Log")
+            GET("/audit/export.csv", AuditController.self, .export)
+            GET("/reports", ReportController.self, .index)
+            GET("/reports/:month", ReportController.self, .show)
             live("/organization", OrganizationLive(), title: "Organization")
             POST("/organizations") { conn in
                 guard let user = conn.currentUser(User.self) else {

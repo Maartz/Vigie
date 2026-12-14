@@ -4,6 +4,15 @@ import Roost
 struct AuditView {
     let events: [AuditEvent]
 
+    /// The days the export form offers first: the last 30.
+    var exportFrom: String {
+        UTC.day(AuditExport.defaultRange(today: .now).from)
+    }
+
+    var exportTo: String {
+        UTC.day(.now)
+    }
+
     func when(_ event: AuditEvent) -> String {
         event.createdAt.formatted(date: .abbreviated, time: .shortened)
     }

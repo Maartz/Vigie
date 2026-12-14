@@ -15,6 +15,10 @@
 
     <div class="alert closed-note" role="status" :if={incident.isClosed}>
         <p><strong>{closedNote}</strong> Cause: {cause}</p>
+        <div class="header-actions">
+            <a class="btn small" href={postmortemPath}>Post-mortem</a>
+            <a class="btn small" href={markdownPath}>Download Markdown</a>
+        </div>
     </div>
 
     <section class="card room-controls" :if={canAct}>

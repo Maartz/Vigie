@@ -4,6 +4,11 @@
             <h1>Audit log</h1>
             <p>Every change in your organization, who made it and when. Nothing here can be edited or deleted.</p>
         </div>
+        <form class="export-form" method="get" action="/audit/export.csv">
+            <div class="field"><label for="export-from">From</label><input id="export-from" type="date" name="from" value={exportFrom} required></div>
+            <div class="field"><label for="export-to">To</label><input id="export-to" type="date" name="to" value={exportTo} required></div>
+            <button class="btn" type="submit">Export CSV</button>
+        </form>
     </div>
 
     <section class="card empty" :if={events.isEmpty}>
