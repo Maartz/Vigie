@@ -41,6 +41,14 @@ private struct Shop {
         try await maintenance(as: rex).schedule(monitor.id, startsAt: .now, minutes: minutes, reason: reason)
     }
 
+    /// Moves a window that's over into the past: it ended `ago` seconds ago.
+    func endWindow(_ window: MaintenanceWindow, ago: TimeInterval) async throws {
+        let end = Date.now.addingTimeInterval(-ago)
+        _ = try await repo.update(MaintenanceWindow.self, id: window.id, Changes<MaintenanceWindow>()
+            .setting(\.startsAt, to: end.addingTimeInterval(-3600))
+            .setting(\.endsAt, to: end))
+    }
+
     func current() async throws -> Monitor {
         try #require(try await repo.get(Monitor.self, id: monitor.id))
     }
@@ -89,9 +97,13 @@ func maintenanceSilencesFailures() async throws {
         #expect(try await shop.incidents().isEmpty)
         #expect(await shop.mailer.sentEmails.isEmpty)
 
-        // Ended early, on a site that's down: the next check opens the incident and alerts.
+        // Ended early, on a site that's down: a failure waits two minutes, then the next
+        // check opens the incident and alerts.
         try await shop.maintenance(as: shop.rex).cancel(window.id)
         #expect(try await shop.trail("maintenance.ended").count == 1)
+        try await shop.record("down")
+        #expect(try await shop.incidents().isEmpty)
+        try await shop.endWindow(window, ago: MaintenanceContext.settle + 60)
         try await shop.record("down")
         #expect(try await shop.incidents().count == 1)
         let alert = try #require(await shop.mailer.sentEmails.first)
@@ -127,6 +139,7 @@ func incidentAcrossMaintenance() async throws {
         let first = try await shop.startMaintenance()
         try await shop.record("down")
         try await shop.maintenance(as: shop.rex).cancel(first.id)
+        try await shop.endWindow(first, ago: MaintenanceContext.settle + 60)
         try await shop.record("down")
         #expect(try await shop.incidents().map(\.id) == [incident.id])
         let after = try #require(await shop.mailer.sentEmails.last)
@@ -203,7 +216,7 @@ func uptimeLeavesOutMaintenance() {
     #expect(history.uptime == 50)
 }
 
-@Test("An escalation due during maintenance waits for the window's end")
+@Test("An escalation due during maintenance waits until two minutes after the window's end")
 func escalationWaitsForMaintenance() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let shop = try await Shop(repo)
@@ -213,9 +226,10 @@ func escalationWaitsForMaintenance() async throws {
         let jobs = InMemoryJobQueue(runInline: false)
         let due = incident.startedAt.addingTimeInterval(15 * 60)
         let outcome = try await Escalation.escalate(incident.id, now: due, repo: repo, mailer: shop.mailer, jobs: jobs)
-        #expect(outcome == .paused(until: window.endsAt))
+        let end = window.endsAt.addingTimeInterval(MaintenanceContext.settle)
+        #expect(outcome == .paused(until: end))
         let delay = try #require(jobs.pending(EscalateIncidentJob.self).first?.options.delay)
-        let expected = Duration.seconds(window.endsAt.timeIntervalSince(due))
+        let expected = Duration.seconds(end.timeIntervalSince(due))
         #expect(delay > expected - .seconds(1) && delay < expected + .seconds(1))
         #expect(try await IncidentLog.entries(of: incident.id, in: repo).allSatisfy { $0.kind != .escalated })
     }
@@ -248,5 +262,81 @@ func maintenanceOnTheMonitorPage() async throws {
         _ = try await page.handle(LiveEvent(name: "end-maintenance", values: ["id": [window.id.uuidString]]))
         #expect(await page.html.contains("Ended"))
         #expect(await !page.html.contains("End now"))
+    }
+}
+
+@Test("Just after a window, a failure waits and Vigie checks again sooner; an answer ends the wait")
+func failureJustAfterMaintenanceWaits() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let shop = try await Shop(repo)
+        let window = try await shop.startMaintenance()
+        try await shop.record("down")
+        try await shop.maintenance(as: shop.rex).cancel(window.id)
+
+        let uptime = UptimeContext(repo: repo, mailer: shop.mailer, jobs: nil)
+        // record says so, for CheckMonitorJob to check again in 20 seconds.
+        #expect(try await uptime.record("down", for: shop.current()))
+        #expect(try await shop.current().lastStatus == "maintenance")
+        #expect(try await shop.lastCheck()?.status == "maintenance")
+        #expect(try await shop.incidents().isEmpty)
+        #expect(await shop.mailer.sentEmails.isEmpty)
+
+        #expect(try await !uptime.record("up", latency: 30, for: shop.current()))
+        #expect(try await shop.current().lastStatus == "up")
+        #expect(try await shop.incidents().isEmpty)
+        #expect(await shop.mailer.sentEmails.isEmpty)
+    }
+}
+
+@Test("A window's end checks the monitor a second later: when it's due, or at once when ended early")
+func windowEndChecks() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let shop = try await Shop(repo)
+        let jobs = InMemoryJobQueue(runInline: false)
+        let rex = try #require(try await Member.of(shop.rex, in: shop.acme.id, repo: repo))
+        let context = MaintenanceContext(member: rex, repo: repo, jobs: jobs)
+        let now = Date.now
+        let window = try await context.schedule(shop.monitor.id, startsAt: now, minutes: 30, reason: "Deploy", now: now)
+        let atEnd = try #require(jobs.pending(CheckMonitorJob.self).first)
+        let delay = try #require(atEnd.options.delay)
+        #expect(delay > .seconds(30 * 60) && delay < .seconds(30 * 60 + 2))
+        // The one check that may come again while the site starts.
+        #expect(atEnd.parameters.rechecks == 0)
+
+        try await context.cancel(window.id, now: now.addingTimeInterval(60))
+        #expect(jobs.pending(CheckMonitorJob.self).map(\.options.delay).contains(.seconds(1)))
+    }
+}
+
+@Test("After a window, a heartbeat's deadline counts from the window's end")
+func heartbeatAfterMaintenance() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let shop = try await Shop(repo)
+        let now = Date.now
+        var heartbeat = Monitor()
+        heartbeat.organizationId = shop.acme.id
+        heartbeat.name = "Backups"
+        heartbeat.url = ""
+        heartbeat.kind = "heartbeat"
+        heartbeat.periodMinutes = 5
+        heartbeat.pingToken = "nightly"
+        // Its job paused for the deploy: no ping for 20 minutes, the window's last 19.
+        heartbeat.lastStatus = "maintenance"
+        heartbeat.lastCheckedAt = now.addingTimeInterval(-20 * 60)
+        let backups = try await repo.insert(heartbeat)
+        let uptime = UptimeContext(repo: repo, mailer: shop.mailer, jobs: nil)
+        #expect(try await uptime.missedPing(backups, at: now))
+
+        var window = MaintenanceWindow()
+        window.monitorId = backups.id
+        window.startsAt = now.addingTimeInterval(-30 * 60)
+        window.endsAt = now.addingTimeInterval(-60)
+        window.reason = "Deploy"
+        window.createdBy = shop.rex.id
+        _ = try await repo.insert(window)
+        // 5 minutes and a minute's grace from the window's end.
+        #expect(try await !uptime.missedPing(backups, at: now))
+        #expect(try await !uptime.missedPing(backups, at: now.addingTimeInterval(4 * 60)))
+        #expect(try await uptime.missedPing(backups, at: now.addingTimeInterval(6 * 60)))
     }
 }

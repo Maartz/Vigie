@@ -33,13 +33,20 @@ extension Monitor {
     }
 
     var deadline: Date? {
-        guard isHeartbeat, let periodMinutes else { return nil }
-        let period = Double(periodMinutes) * 60
-        return (lastCheckedAt ?? createdAt).addingTimeInterval(period + max(period / 10, 60))
+        deadline(after: nil)
     }
 
-    func missedPing(at now: Date) -> Bool {
-        guard lastStatus != "down", let deadline else { return false }
+    /// A period and its grace after the last ping, or after `start` when it's later, such
+    /// as the end of a maintenance window.
+    func deadline(after start: Date?) -> Date? {
+        guard isHeartbeat, let periodMinutes else { return nil }
+        let period = Double(periodMinutes) * 60
+        let since = Swift.max(lastCheckedAt ?? createdAt, start ?? .distantPast)
+        return since.addingTimeInterval(period + Swift.max(period / 10, 60))
+    }
+
+    func missedPing(at now: Date, after start: Date? = nil) -> Bool {
+        guard lastStatus != "down", let deadline = deadline(after: start) else { return false }
         return now > deadline
     }
 

@@ -56,7 +56,7 @@ struct MonitorLive: LivePage {
             }
             let values = event.values.compactMapValues(\.first)
             do {
-                try await MaintenanceContext(member: member, repo: conn.repo()).schedule(
+                try await MaintenanceContext(member: member, repo: conn.repo(), jobs: conn[JobQueueKey.self]).schedule(
                     state.monitorId, startsAt: MaintenanceContext.parseStart(values["starts_at"] ?? ""),
                     minutes: Int(values["minutes"] ?? "") ?? 0, reason: values["reason"] ?? ""
                 )
@@ -74,7 +74,7 @@ struct MonitorLive: LivePage {
                 throw LiveError.invalidEvent
             }
             do {
-                try await MaintenanceContext(member: member, repo: conn.repo()).cancel(id)
+                try await MaintenanceContext(member: member, repo: conn.repo(), jobs: conn[JobQueueKey.self]).cancel(id)
             } catch let errors as ValidationErrors {
                 next.problem = (errors.fieldErrors.values.flatMap { $0 } + errors.modelErrors).joined(separator: ". ")
             }

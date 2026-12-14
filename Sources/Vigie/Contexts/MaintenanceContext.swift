@@ -11,10 +11,37 @@ struct MaintenanceContext: Sendable {
     static let horizon: TimeInterval = 90 * 24 * 60 * 60
     /// A start this far in the past still means now: the form may have stayed open a while.
     static let slack: TimeInterval = 10 * 60
+    /// How long after a window a failed check isn't news yet: a deploy that ends with the
+    /// window may still be starting the site. An answer ends the wait at once.
+    static let settle: TimeInterval = 2 * 60
+    /// How soon Vigie checks an HTTP monitor again in that time, rather than at the next
+    /// minute's round, and how many times at most: a count, not a time, so that a queue
+    /// that runs jobs at once, as in tests, doesn't loop for two minutes.
+    static let recheck: Duration = .seconds(20)
+    static let rechecks = 6
     let member: Member
     let repo: any Repo
     /// What acts for the member, such as an API token, for the audit log.
     var via: String? = nil
+    /// For the check at a window's end. Without it, the next minute's round checks.
+    var jobs: (any RoostJobQueue)? = nil
+
+    /// The window that ended less than `settle` ago for `monitor`, if any.
+    static func settling(for monitor: UUID, at now: Date = .now, in repo: any Repo) async throws -> MaintenanceWindow? {
+        let since = now.addingTimeInterval(-settle)
+        return try await repo.query(MaintenanceWindow.self)
+            .where { $0.monitorId == monitor && $0.endsAt <= now && $0.endsAt > since }
+            .orderBy(\.endsAt, .desc)
+            .first()
+    }
+
+    /// When the last window of `monitor` that's over ended.
+    static func lastEnd(for monitor: UUID, at now: Date = .now, in repo: any Repo) async throws -> Date? {
+        try await repo.query(MaintenanceWindow.self)
+            .where { $0.monitorId == monitor && $0.endsAt <= now }
+            .orderBy(\.endsAt, .desc)
+            .first()?.endsAt
+    }
 
     /// The window running now for `monitor`, if any.
     static func active(for monitor: UUID, at now: Date = .now, in repo: any Repo) async throws -> MaintenanceWindow? {
@@ -100,6 +127,7 @@ struct MaintenanceContext: Sendable {
             return (saved, monitor)
         }
         await MonitorEvent.broadcast(for: monitor)
+        await checkAtEnd(of: monitor, at: window.endsAt, now: now)
         return window
     }
 
@@ -110,7 +138,7 @@ struct MaintenanceContext: Sendable {
         let organizationId = member.organizationId
         let user = member.user
         let via = via
-        let monitor = try await repo.atomically { tx in
+        let (monitor, endedNow) = try await repo.atomically { tx in
             guard let window = try await tx.query(MaintenanceWindow.self).where({ $0.id == windowId }).lock(.update).first(),
                   let monitor = try await tx.get(Monitor.self, id: window.monitorId),
                   monitor.organizationId == organizationId
@@ -125,6 +153,7 @@ struct MaintenanceContext: Sendable {
                     "maintenance.cancelled", by: user, via: via, organization: organizationId, subject: ("monitor", monitor.id.uuidString),
                     details: ["monitor": monitor.name, "window": Self.span(window.startsAt, window.endsAt)], in: tx
                 )
+                return (monitor, false)
             } else {
                 // Running, so it started at `now` at the latest.
                 let end = now
@@ -133,10 +162,22 @@ struct MaintenanceContext: Sendable {
                     "maintenance.ended", by: user, via: via, organization: organizationId, subject: ("monitor", monitor.id.uuidString),
                     details: ["monitor": monitor.name, "window": Self.span(window.startsAt, end)], in: tx
                 )
+                return (monitor, true)
             }
-            return monitor
         }
         await MonitorEvent.broadcast(for: monitor)
+        if endedNow {
+            await checkAtEnd(of: monitor, at: now, now: now)
+        }
+    }
+
+    /// Checks an HTTP monitor a second after its window ends, rather than at the next
+    /// minute's round; a heartbeat waits for its ping. The job of a window cancelled before
+    /// it started only checks once more. A push that fails costs that minute, no more.
+    private func checkAtEnd(of monitor: Monitor, at end: Date, now: Date) async {
+        guard !monitor.isHeartbeat, let jobs else { return }
+        let delay = Duration.seconds(max(0, end.timeIntervalSince(now)) + 1)
+        try? await jobs.push(CheckMonitorJob.self, parameters: .init(monitorID: monitor.id, rechecks: 0), options: JobOptions(delay: delay))
     }
 
     /// "2026-12-14 22:00 → 23:00 UTC", with the end's day when it differs.

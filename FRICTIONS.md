@@ -1592,6 +1592,21 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   `esw-confirm` actuel passe par `window.confirm`, toujours, et ne couvre pas Échap.
 - **Statut : à signaler.**
 
+## 74. En test, un job qui se relance avec un délai tourne en boucle
+
+- **Vu (14/12, check après une maintenance) :** juste après une fenêtre, un check qui
+  échoue relance `CheckMonitorJob` 20 s plus tard, tant que le site n'a pas eu 2 minutes
+  pour redémarrer. En test, la file `InMemoryJobQueue(runInline: true)` exécute le job
+  dans le `push`, sans attendre son délai. La relance a donc tourné en boucle, sur des
+  pings refusés, jusqu'à ce que les 2 minutes passent vraiment. La suite est passée de 52 s
+  à 191 s, sans un test en échec.
+- **Contourné :** un nombre de relances (6) au lieu d'une durée, porté par le paramètre
+  du job.
+- **Attendu :** que `runInline` refuse un job qui se pousse lui-même avec un délai, ou le
+  garde dans `pending(_:)` au lieu de le lancer. Au minimum, la doc de `runInline` devrait
+  dire que le délai est ignoré.
+- **Statut : à signaler.**
+
 ## 23. Pas d'équivalent des routes vérifiées (`~p`)
 
 - **Vu :** Vigie contient 29 chemins écrits en dur, dans des `redirect(to: "/...")`, des

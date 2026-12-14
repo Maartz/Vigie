@@ -70,8 +70,12 @@ enum Escalation {
                 .first()
             guard earlier == nil else { return (.notNeeded, nil) }
             guard now >= incident.startedAt.addingTimeInterval(TimeInterval(minutes * 60)) else { return (.notYet, nil) }
+            // A failure just after the window isn't news yet either (MaintenanceContext.settle).
             if let window = try await MaintenanceContext.active(for: monitor.id, at: now, in: tx) {
-                return (.paused(until: window.endsAt), nil)
+                return (.paused(until: window.endsAt.addingTimeInterval(MaintenanceContext.settle)), nil)
+            }
+            if let window = try await MaintenanceContext.settling(for: monitor.id, at: now, in: tx) {
+                return (.paused(until: window.endsAt.addingTimeInterval(MaintenanceContext.settle)), nil)
             }
 
             let organizations = OrganizationsContext(repo: tx)

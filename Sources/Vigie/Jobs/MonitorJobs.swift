@@ -12,7 +12,7 @@ struct CheckAllMonitorsJob: RoostJob {
         for monitor in try await uptime.repo.query(Monitor.self).where({ $0.archivedAt.isNull() }).all() {
             if !monitor.isHeartbeat {
                 try await context.queue.push(CheckMonitorJob.self, parameters: .init(monitorID: monitor.id))
-            } else if monitor.missedPing(at: .now) {
+            } else if try await uptime.missedPing(monitor) {
                 try await uptime.record("down", for: monitor)
             }
         }
@@ -22,6 +22,10 @@ struct CheckAllMonitorsJob: RoostJob {
 struct CheckMonitorJob: RoostJob {
     struct Parameters: Codable, Sendable {
         let monitorID: UUID
+        /// How many times this check came again for a failure just after a maintenance
+        /// window: 0 for the check at the window's end. Absent from the minute's round,
+        /// which leaves the rechecks to that one chain.
+        var rechecks: Int? = nil
     }
 
     static var timeout: Duration {
@@ -33,7 +37,14 @@ struct CheckMonitorJob: RoostJob {
         // A monitor archived since the job was queued isn't checked.
         guard let monitor = try await uptime.repo.get(Monitor.self, id: parameters.monitorID), !monitor.isArchived else { return }
         let latency = await Self.ping(monitor.url)
-        try await uptime.record(latency == nil ? "down" : "up", latency: latency, for: monitor)
+        let waiting = try await uptime.record(latency == nil ? "down" : "up", latency: latency, for: monitor)
+        // Just after a window, a failure isn't news yet: check again soon, a few times.
+        if waiting, let rechecks = parameters.rechecks, rechecks < MaintenanceContext.rechecks {
+            try await context.queue.push(
+                Self.self, parameters: .init(monitorID: monitor.id, rechecks: rechecks + 1),
+                options: JobOptions(delay: MaintenanceContext.recheck)
+            )
+        }
     }
 
     static func ping(_ url: String) async -> Int? {

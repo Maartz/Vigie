@@ -40,7 +40,7 @@ struct APIMonitorController {
             let client = try writer()
             let request = try conn.decode(as: Request.self, decoder: API.decoder)
             let now = Date.now
-            let window = try await MaintenanceContext(member: client.member, repo: conn.repo(), via: client.label)
+            let window = try await MaintenanceContext(member: client.member, repo: conn.repo(), via: client.label, jobs: conn[JobQueueKey.self])
                 .schedule(monitorId(), startsAt: request.startsAt ?? now, minutes: request.minutes, reason: request.reason, now: now)
             return try conn.api(API.MaintenanceBody(window, now: now), status: .created)
         }
@@ -53,7 +53,7 @@ struct APIMonitorController {
             guard let id = conn.params["id"].flatMap(UUID.init(uuidString:)) else {
                 throw NexusHTTPError(.notFound, message: "No maintenance window here")
             }
-            try await MaintenanceContext(member: client.member, repo: conn.repo(), via: client.label).cancel(id)
+            try await MaintenanceContext(member: client.member, repo: conn.repo(), via: client.label, jobs: conn[JobQueueKey.self]).cancel(id)
             var done = conn
             done.response.status = .noContent
             done.isHalted = true
