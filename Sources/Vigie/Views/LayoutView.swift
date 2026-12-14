@@ -31,9 +31,36 @@ struct LayoutView {
         return path.hasPrefix(prefix) ? "page" : "false"
     }
 
-    /// The public status page, its subscriptions and the post-mortems read as paper.
+    /// The public status page, its subscriptions and the post-mortems read as paper; the
+    /// rest of the app follows the reader's system, light or dark.
     var theme: String {
-        let path = conn.request.path ?? ""
-        return path.hasPrefix("/status/") || path.hasPrefix("/subscriptions/") || path.hasSuffix("/postmortem") ? "light" : ""
+        isPublic || path.hasSuffix("/postmortem") ? "light" : ""
+    }
+
+    /// What customers read: the status page and its subscriptions, without the app around them.
+    var isPublic: Bool {
+        path.hasPrefix("/status/") || path.hasPrefix("/subscriptions/")
+    }
+
+    /// The sidebar, for a signed-in reader anywhere but on the public pages.
+    var showsApp: Bool {
+        user != nil && !isPublic
+    }
+
+    /// The reader's role in the current organization, under their email.
+    var role: String? {
+        conn.currentRole.map { $0.rawValue.prefix(1).uppercased() + $0.rawValue.dropFirst() }
+    }
+
+    /// Up to two letters for a name or an email: "Acme Cloud" is AC, "ada.lovelace@…" AL.
+    func initials(_ name: String) -> String {
+        let words = name.split(separator: "@").first.map(String.init) ?? name
+        let parts = words.split(whereSeparator: { " ._+-".contains($0) }).prefix(2)
+        let letters = parts.compactMap(\.first).map { String($0).uppercased() }.joined()
+        return letters.isEmpty ? "?" : letters
+    }
+
+    private var path: String {
+        conn.request.path ?? ""
     }
 }

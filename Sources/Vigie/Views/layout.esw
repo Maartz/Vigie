@@ -9,31 +9,19 @@
 </head>
 <body class="<%= theme %>">
     <a class="skip-link" href="#content">Skip to content</a>
-    <% if let user { %>
-    <header class="nav">
-        <div class="nav-inner">
+    <% if let user, showsApp { %>
+    <div class="app">
+        <aside class="side">
             <a class="brand" href="/monitors">
-                <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="14" cy="14" r="3"/><path d="M8 14a6 6 0 0 1 6-6"/><path d="M3 14A11 11 0 0 1 14 3"/><path d="M20 14a6 6 0 0 1-6 6"/><path d="M25 14a11 11 0 0 1-11 11"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><path d="M7 12a5 5 0 0 1 5-5"/><path d="M3 12a9 9 0 0 1 9-9"/><path d="M17 12a5 5 0 0 1-5 5"/><path d="M21 12a9 9 0 0 1-9 9"/></svg>
                 Vigie
             </a>
-            <nav class="nav-links" aria-label="Main">
-                <a href="/monitors" aria-current="<%= current("/monitors") %>">Monitors</a>
-                <% if let organization { %>
-                <a href="/status/<%= organization.id %>" aria-current="<%= current("/status") %>">Status page</a>
-                <a href="/reports" aria-current="<%= current("/reports") %>">Reports</a>
-                <a href="/organization" aria-current="<%= current("/organization") %>">Organization</a>
-                <% } %>
-                <% if canViewAudit { %>
-                <a href="/audit" aria-current="<%= current("/audit") %>">Audit log</a>
-                <% } %>
-            </nav>
-            <span class="nav-spacer"></span>
             <% if let organization { %>
             <% if otherOrganizations.isEmpty { %>
-            <a class="org-name" href="/organization"><%= organization.name %></a>
+            <a class="org" href="/organization"><span class="org-logo" aria-hidden="true"><%= initials(organization.name) %></span><span class="org-name"><%= organization.name %></span></a>
             <% } else { %>
-            <details class="org-switcher">
-                <summary><%= organization.name %></summary>
+            <details class="org-switcher org">
+                <summary><span class="org-logo" aria-hidden="true"><%= initials(organization.name) %></span><span class="org-label"><%= organization.name %></span></summary>
                 <div class="org-menu">
                     <p class="muted small">Switch to</p>
                     <% for other in otherOrganizations { %>
@@ -46,13 +34,38 @@
             </details>
             <% } %>
             <% } %>
-            <span class="muted"><%= user.email %></span>
-            <.form action="/auth/logout" method="delete">
-                <button class="btn small" type="submit">Log out</button>
-            </.form>
+            <nav class="side-nav" aria-label="Main">
+                <ul>
+                    <li><a href="/monitors" aria-current="<%= current("/monitors") %>"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 8h3l2-5 4 10 2-5h3"/></svg>Monitors</a></li>
+                    <% if let organization { %>
+                    <li><a href="/status/<%= organization.id %>" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M1.5 8h13M8 1.5c2 2 2.6 4 2.6 6.5S10 12.5 8 14.5M8 1.5C6 3.5 5.4 5.5 5.4 8S6 12.5 8 14.5"/></svg>Status page<svg class="out" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3h7v7M13 3 4 12"/></svg><span class="visually-hidden">(opens in a new tab)</span></a></li>
+                    <li><a href="/reports" aria-current="<%= current("/reports") %>"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5v-4M6.5 13.5v-8M10.5 13.5v-6M14 13.5H1.5"/></svg>Reports</a></li>
+                    <li><a href="/organization" aria-current="<%= current("/organization") %>"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 14c0-2.5 2-4.5 4.5-4.5s4.5 2 4.5 4.5M11 3.2a2.5 2.5 0 0 1 0 4.6M12.5 9.8c1.2.6 2 2 2 4.2"/></svg>Organization</a></li>
+                    <% } %>
+                    <% if canViewAudit { %>
+                    <li><a href="/audit" aria-current="<%= current("/audit") %>"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4h9M5.5 8h9M5.5 12h9M2 4h.5M2 8h.5M2 12h.5"/></svg>Audit log</a></li>
+                    <% } %>
+                </ul>
+            </nav>
+            <div class="side-foot">
+                <span class="avatar-mark" aria-hidden="true"><%= initials(user.email) %></span>
+                <span class="me"><b><%= user.email %></b><% if let role { %><span><%= role %></span><% } %></span>
+                <.form action="/auth/logout" method="delete">
+                    <button class="btn icon" type="submit" title="Log out"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5H3.5v11H6M10 5l3 3-3 3M13 8H6"/></svg><span class="visually-hidden">Log out</span></button>
+                </.form>
+            </div>
+        </aside>
+        <div class="main" id="content" tabindex="-1">
+            <% if conn.flash.info != nil || conn.flash.error != nil { %>
+            <div class="flashes">
+                <% if let message = conn.flash.info { %><p class="flash" role="status"><%= message %></p><% } %>
+                <% if let message = conn.flash.error { %><p class="flash error" role="alert"><%= message %></p><% } %>
+            </div>
+            <% } %>
+            <%== content %>
         </div>
-    </header>
-    <% } %>
+    </div>
+    <% } else { %>
     <% if conn.flash.info != nil || conn.flash.error != nil { %>
     <div class="flashes">
         <% if let message = conn.flash.info { %><p class="flash" role="status"><%= message %></p><% } %>
@@ -62,5 +75,6 @@
     <div id="content" tabindex="-1">
     <%== content %>
     </div>
+    <% } %>
 </body>
 </html>

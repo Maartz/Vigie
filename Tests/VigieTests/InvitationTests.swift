@@ -258,7 +258,7 @@ func joiningWithAnAccount() async throws {
         #expect(joined.header(.location) == "/monitors")
         #expect(try await Member.of(alice, in: acme.organization.id, repo: repo)?.role == .responder)
         // Vigie switched to Acme.
-        #expect(try await browser.get("/monitors").text.contains("<summary>Acme</summary>"))
+        #expect(try await browser.get("/monitors").text.contains(#"<span class="org-label">Acme</span></summary>"#))
         await app.shutdown()
     }
 }

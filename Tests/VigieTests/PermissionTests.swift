@@ -89,7 +89,7 @@ func switchingOrganization() async throws {
         // She lands in her oldest membership, and the nav offers the other one.
         let acmePage = try await browser.get("/monitors")
         #expect(acmePage.text.contains(#"<span class="org-name">"#) == false)
-        #expect(acmePage.text.contains("<summary>Acme</summary>"))
+        #expect(acmePage.text.contains(#"<span class="org-label">Acme</span></summary>"#))
         #expect(acmePage.text.contains("/organizations/\(globex.id)/current"))
         #expect(!acmePage.text.contains("Globex shop"))
 
@@ -97,7 +97,7 @@ func switchingOrganization() async throws {
         #expect(switched.header("Location") == "/monitors")
         let globexPage = try await browser.get("/monitors")
         #expect(globexPage.text.contains("Globex shop"))
-        #expect(globexPage.text.contains("<summary>Globex</summary>"))
+        #expect(globexPage.text.contains(#"<span class="org-label">Globex</span></summary>"#))
         #expect(globexPage.text.contains("/status/\(globex.id)"))
 
         let refused = try await browser.post("/organizations/\(stranger.id)/current", form: ["_csrf_token": csrf(globexPage)])

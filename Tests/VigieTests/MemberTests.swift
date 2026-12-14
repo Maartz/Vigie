@@ -243,7 +243,7 @@ func newOrganizationSwitches() async throws {
         #expect(try await Member.of(ada, in: globex.id, repo: repo)?.role == .admin)
         #expect(try await trail(of: globex.id, in: repo).map(\.action) == ["organization.created"])
         // The switcher now shows Globex as the current organization.
-        #expect(try await browser.get("/monitors").text.contains("<summary>Globex</summary>"))
+        #expect(try await browser.get("/monitors").text.contains(#"<span class="org-label">Globex</span></summary>"#))
         await app.shutdown()
     }
 }
