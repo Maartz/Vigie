@@ -61,3 +61,51 @@ func csrf(_ page: TestResponse) throws -> String {
     let match = try #require(page.text.firstMatch(of: #/name="_csrf_token" value="([^"]+)"/#))
     return String(match.1)
 }
+
+/// A live page bound to one reader's request, so that ESW's `LiveSession` can drive it
+/// as the browser would. RoostTest has no live client: an event needs the page's stream
+/// open, and `TestApp` can't hold it open (FRICTIONS #54).
+struct Connected<Page: LivePage>: Interactive {
+    let page: Page
+    let conn: Connection
+
+    func mount(_ context: LiveContext) async throws -> Page.State {
+        try await page.mount(conn, context: context)
+    }
+
+    func handleParams(_ location: LiveLocation, state: Page.State) async throws -> Page.State {
+        try await page.handleParams(location, state: state, conn: conn)
+    }
+
+    func handleEvent(_ event: LiveEvent, state: Page.State) async throws -> Page.State {
+        try await page.handleEvent(event, state: state, conn: conn)
+    }
+
+    func render(_ state: Page.State) -> ESWLiveRender {
+        page.render(state)
+    }
+}
+
+/// The request of `user` working in `organization`, at `url`.
+func request(_ url: String, as user: User, in organization: UUID, repo: any Repo) -> Connection {
+    Connection(request: HTTPRequest(method: .get, scheme: "http", authority: "vigie.test", path: url))
+        .assign(RepositoryKey.self, value: repo)
+        .setCurrentUser(user)
+        .putSessionValue(OrganizationsContext.sessionKey, organization.uuidString)
+}
+
+/// `page` as `user` opens it at `url`, connected.
+func connect<Page: LivePage>(
+    _ page: Page, at url: String, as user: User, in organization: UUID, repo: any Repo
+) async throws -> LiveSession<Connected<Page>> {
+    let conn = request(url, as: user, in: organization, repo: repo)
+    let session = try await LiveSession(view: Connected(page: page, conn: conn), context: LiveContext(location: LiveLocation(url: url)))
+    _ = try await session.connect()
+    return session
+}
+
+/// Every message a refusal carries, on its fields or not.
+func messages(_ errors: ValidationErrors?) -> [String] {
+    guard let errors else { return [] }
+    return errors.fieldErrors.values.flatMap { $0 } + errors.modelErrors
+}

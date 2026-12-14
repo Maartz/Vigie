@@ -1,0 +1,115 @@
+import Roost
+
+/// The current organization: its name and its members. Every member reads it. Admins
+/// rename it and change members in modals the URL opens: `?rename`, `?role=<membership>`,
+/// `?deactivate=<membership>` and `?reactivate=<membership>`. Anyone can start a new
+/// organization from `?new`.
+struct OrganizationLive: LivePage {
+    typealias Info = OrganizationEvent
+
+    struct State: Sendable {
+        let organizationId: UUID
+        /// nil once the reader's membership has ended while the page was open.
+        var page: OrganizationView?
+        var modal: OrganizationModal?
+    }
+
+    func title(_ state: State) -> String? {
+        state.page?.organization.name ?? "Access removed"
+    }
+
+    func topics(_ conn: Connection, context _: LiveContext) throws -> [String] {
+        guard let organizationId = conn.currentOrganizationID else {
+            throw NexusHTTPError(.forbidden, message: "You're not a member of any organization")
+        }
+        return [OrganizationEvent.topic(organizationId)]
+    }
+
+    func mount(_ conn: Connection, context _: LiveContext) async throws -> State {
+        let member = try await Member.current(conn)
+        return try await State(organizationId: member.organizationId, page: Self.load(member, conn))
+    }
+
+    /// Opens the modal of the URL. A URL that opens nothing, such as a member who isn't
+    /// there or an admin's modal for someone else, shows the page alone.
+    func handleParams(_ location: LiveLocation, state: State, conn _: Connection) async throws -> State {
+        var next = state
+        next.modal = state.page.flatMap { OrganizationModal(location, page: $0) }
+        return next
+    }
+
+    /// Another admin changed something: the page reads it again, and a modal about a
+    /// member who changed meanwhile closes.
+    func handleInfo(_: OrganizationEvent, state: State, conn: Connection) async throws -> State {
+        var next = try await Self.reload(state, conn)
+        next.modal = next.page.flatMap { page in state.modal?.refreshed(in: page) }
+        return next
+    }
+
+    func handleEvent(_ event: LiveEvent, state: State, conn: Connection) async throws -> State {
+        guard let member = try await Member.of(conn, in: state.organizationId) else {
+            return State(organizationId: state.organizationId)
+        }
+        let members = MembersContext(member: member, repo: conn.repo())
+        let values = event.values.compactMapValues(\.first)
+        let reason = values["reason"] ?? ""
+        do {
+            switch (event.name, state.modal) {
+            case ("rename", .rename?):
+                _ = try await OrganizationsContext(repo: conn.repo()).rename(state.organizationId, to: values["name"] ?? "", by: member)
+            case let ("change_role", .role(target, _)?):
+                try await members.changeRole(
+                    target.membership.id, to: Self.role(values), external: values["external"] == "true", reason: reason
+                )
+            case let ("deactivate", .deactivate(target, _)?):
+                try await members.deactivate(target.membership.id, reason: reason)
+            case let ("reactivate", .reactivate(target, _)?):
+                try await members.reactivate(target.membership.id, as: Self.role(values), reason: reason)
+            case ("close-modal", _):
+                try LiveNavigation.patch(to: "/organization")
+                return state
+            default:
+                throw LiveError.invalidEvent
+            }
+        } catch let errors as ValidationErrors {
+            var next = state
+            next.modal = state.modal?.with(FormValues(values, errors: errors))
+            return next
+        }
+        try LiveNavigation.patch(to: "/organization")
+        return try await Self.reload(state, conn)
+    }
+
+    func render(_ state: State) -> ESWLiveRender {
+        guard var page = state.page else { return AccessRemovedView().render() }
+        page.modal = state.modal
+        return page.render()
+    }
+
+    private static func role(_ values: [String: String]) throws -> Membership.Role {
+        guard let role = values["role"].flatMap(Membership.Role.init(rawValue:)) else { throw LiveError.invalidEvent }
+        return role
+    }
+
+    private static func reload(_ state: State, _ conn: Connection) async throws -> State {
+        var next = state
+        guard let member = try await Member.of(conn, in: state.organizationId) else {
+            next.page = nil
+            next.modal = nil
+            return next
+        }
+        next.page = try await load(member, conn)
+        return next
+    }
+
+    private static func load(_ member: Member, _ conn: Connection) async throws -> OrganizationView {
+        let repo = conn.repo()
+        guard let organization = try await repo.get(Organization.self, id: member.organizationId) else {
+            throw NexusHTTPError(.notFound, message: "No organization here")
+        }
+        let members = MembersContext(member: member, repo: repo)
+        return try await OrganizationView(
+            organization: organization, members: members.list(), me: member, noResponder: !members.hasActiveResponder()
+        )
+    }
+}

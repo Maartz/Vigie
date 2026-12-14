@@ -34,6 +34,7 @@ struct Vigie: RoostApp {
             CreateMonitorAlerts()
             CreateMonitorCertificates()
             CreateOrganizations()
+            CreateAuditEvents()
             // roost:migrations
         }
     }
@@ -66,6 +67,23 @@ struct Vigie: RoostApp {
             resources("/monitors", MonitorController.self)
             live("/monitors", MonitorsLive(), title: "Monitors")
             live("/monitors/:id", MonitorLive(), title: "Monitor")
+            live("/audit", AuditLive(), title: "Audit Log")
+            live("/organization", OrganizationLive(), title: "Organization")
+            POST("/organizations") { conn in
+                guard let user = conn.currentUser(User.self) else {
+                    throw NexusHTTPError(.unauthorized, message: "Sign in first")
+                }
+                do {
+                    let (organization, _) = try await OrganizationsContext(repo: conn.repo())
+                        .create(name: conn.bodyParams["name"] ?? "", admin: user)
+                    return conn.putSessionValue(OrganizationsContext.sessionKey, organization.id.uuidString)
+                        .putFlash(.info, "You're now working in \(organization.name)")
+                        .redirect(to: "/monitors")
+                } catch let errors as ValidationErrors {
+                    let message = errors.fieldErrors.values.flatMap { $0 }.joined(separator: ". ")
+                    return conn.putFlash(.error, message).redirect(to: "/organization?new")
+                }
+            }
             POST("/organizations/:id/current") { conn in
                 guard let id = conn.params["id"].flatMap(UUID.init(uuidString:)),
                       try await Member.of(conn, in: id) != nil

@@ -1,0 +1,130 @@
+<main class="container">
+    <div class="page-header">
+        <div>
+            <p class="eyebrow">Organization</p>
+            <h1>{organization.name}</h1>
+            <p>{headcount}. Everyone here sees this list; admins manage it.</p>
+        </div>
+        <div class="header-actions">
+            <a class="btn" href="/organization?new" esw-patch>New organization</a>
+            <a class="btn primary" :if={canManage} href="/organization?rename" esw-patch>Rename</a>
+        </div>
+    </div>
+
+    <div class="alert" role="alert" :if={canManage && noResponder}>
+        <.icon name="alert" />
+        <p><strong>Nobody gets alerts.</strong>Only responders receive incident and certificate alerts. Make a member a responder.</p>
+    </div>
+
+    <section class="card flush">
+        <table class="table members">
+            <thead>
+                <tr>
+                    <th scope="col" style="width: 42%">Member</th>
+                    <th scope="col" style="width: 18%">Role</th>
+                    <th scope="col" style="width: 16%">Member since</th>
+                    <th scope="col" :if={canManage}><span class="visually-hidden">Actions</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr :for={item in active} :key={item.membership.id}>
+                    <td>
+                        <div class="member-name">
+                            <strong>{item.user.email}</strong>
+                            <span class="tag" :if={isMe(item)}>You</span>
+                            <span class="tag" :if={item.membership.external}>External</span>
+                        </div>
+                    </td>
+                    <td><span class={"role \(item.role.rawValue)"}>{roleName(item.role)}</span></td>
+                    <td class="muted">{since(item)}</td>
+                    <td class="row-actions" :if={canManage}>
+                        <a class="btn small" href={"/organization?role=\(item.membership.id)"} esw-patch aria-label={"Change the role of \(item.user.email)"}>Change role</a>
+                        <a class="btn small danger" href={"/organization?deactivate=\(item.membership.id)"} esw-patch aria-label={"Deactivate \(item.user.email)"}>Deactivate</a>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section class="card flush" :if={!deactivated.isEmpty}>
+        <div class="section-header">
+            <h2>Deactivated</h2>
+            <span class="muted">No access anymore. What they did stays in the audit log.</span>
+        </div>
+        <table class="table members">
+            <tbody>
+                <tr :for={item in deactivated} :key={item.membership.id} class="deactivated">
+                    <td style="width: 42%">
+                        <div class="member-name">
+                            <strong>{item.user.email}</strong>
+                            <span class="tag" :if={item.membership.external}>External</span>
+                        </div>
+                    </td>
+                    <td style="width: 18%"><span class="role">{roleName(item.role)}</span></td>
+                    <td style="width: 16%" class="muted">Left {since(item)}</td>
+                    <td class="row-actions" :if={canManage}>
+                        <a class="btn small" href={"/organization?reactivate=\(item.membership.id)"} esw-patch aria-label={"Reactivate \(item.user.email)"}>Reactivate</a>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section class="card roles-card">
+        <h2>What each role can do</h2>
+        <dl class="roles">
+            <div><dt><span class="role admin">Admin</span></dt><dd>Manages members and monitors, and reads the audit log. Gets no alerts. Always internal.</dd></div>
+            <div><dt><span class="role responder">Responder</span></dt><dd>Gets incident and certificate alerts, manages monitors and handles incidents.</dd></div>
+            <div><dt><span class="role observer">Observer</span></dt><dd>Reads monitors, incidents and the audit log, and changes nothing. Suits an outside auditor.</dd></div>
+        </dl>
+    </section>
+
+    <.modal :if={modal != nil} id="organization-modal" title={modalTitle} close="/organization">
+        <p class="form-error" role="alert" :for={message in refusals} :key={message}>{message}</p>
+
+        <form :if={isRenaming} class="form-stack" method="post" esw-submit="rename">
+            <div class="field"><.input field={form["name"]} label="Name" maxLength={100} /></div>
+            <div class="modal-actions">
+                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <button class="btn primary" type="submit">Rename</button>
+            </div>
+        </form>
+
+        <.form :if={isStarting} action="/organizations" method="post" class="form-stack">
+            <div class="field"><.input field={form["name"]} label="Name" placeholder="Globex" required={true} maxLength={100} /></div>
+            <p class="muted">You'll be its admin, and Vigie switches to it right away.</p>
+            <div class="modal-actions">
+                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <button class="btn primary" type="submit">Create organization</button>
+            </div>
+        </.form>
+
+        <form :if={changingRole} class="form-stack" method="post" esw-submit="change_role">
+            <div class="field"><.select field={form["role"]} label="Role" options={OrganizationView.roles} /></div>
+            <div class="field"><.input field={form["external"]} label="External: works outside your company" type="checkbox" /></div>
+            <div class="field"><.textarea field={form["reason"]} label="Reason" hint="Kept in the audit log." rows={2} /></div>
+            <div class="modal-actions">
+                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <button class="btn primary" type="submit">Change role</button>
+            </div>
+        </form>
+
+        <form :if={deactivating} class="form-stack" method="post" esw-submit="deactivate">
+            <p class="muted">They lose access right away, on every open page. What they did stays in the audit log, and you can reactivate them later.</p>
+            <div class="field"><.textarea field={form["reason"]} label="Reason" hint="Kept in the audit log." rows={2} /></div>
+            <div class="modal-actions">
+                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <button class="btn danger" type="submit">Deactivate</button>
+            </div>
+        </form>
+
+        <form :if={reactivating} class="form-stack" method="post" esw-submit="reactivate">
+            <div class="field"><.select field={form["role"]} label="Role" options={OrganizationView.roles} /></div>
+            <div class="field"><.textarea field={form["reason"]} label="Reason" hint="Kept in the audit log." rows={2} /></div>
+            <div class="modal-actions">
+                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <button class="btn primary" type="submit">Reactivate</button>
+            </div>
+        </form>
+    </.modal>
+</main>

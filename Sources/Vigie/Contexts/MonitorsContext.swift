@@ -44,12 +44,36 @@ struct MonitorsContext: ResourceContext {
 
     func create(_ changes: Changes<Monitor>) async throws -> Monitor {
         try authorize(.manageMonitors)
-        return try await monitors.insert(Monitor.validate(changes.setting(\.pingToken, to: Monitor.newPingToken())))
+        let created = try await monitors.repo.atomically { tx in
+            let monitor = try await tx.scoped(\Monitor.organizationId, to: organizationId)
+                .insert(Monitor.validate(changes.setting(\.pingToken, to: Monitor.newPingToken())))
+            try await AuditLog.record(
+                "monitor.created", by: member?.user, organization: organizationId,
+                subject: ("monitor", monitor.id.uuidString), details: monitor.auditFields, in: tx
+            )
+            return monitor
+        }
+        await OrganizationEvent.broadcast(organizationId)
+        return created
     }
 
     func update(_ id: UUID, with changes: Changes<Monitor>) async throws -> Monitor {
         try authorize(.manageMonitors)
-        return try await monitors.update(id, Monitor.validate(changes))
+        let updated = try await monitors.repo.atomically { tx in
+            let monitors = tx.scoped(\Monitor.organizationId, to: organizationId)
+            let before = try await monitors.get(id)
+            let after = try await monitors.update(id, Monitor.validate(changes))
+            let details = before.auditChanges(to: after)
+            if !details.isEmpty {
+                try await AuditLog.record(
+                    "monitor.updated", by: member?.user, organization: organizationId,
+                    subject: ("monitor", id.uuidString), details: details, in: tx
+                )
+            }
+            return after
+        }
+        await OrganizationEvent.broadcast(organizationId)
+        return updated
     }
 
     func delete(_ id: UUID) async throws {

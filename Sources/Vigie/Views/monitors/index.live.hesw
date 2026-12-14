@@ -14,6 +14,12 @@
         </div>
     </div>
 
+    <div class="alert" role="alert" :if={noResponder}>
+        <.icon name="alert" />
+        <p><strong>Nobody gets alerts.</strong>Only responders receive incident and certificate alerts, and your organization has none.</p>
+        <a class="btn" href="/organization">Manage members</a>
+    </div>
+
     <div :for={item in down} :key={item.monitor.id} class="alert" role="alert">
         <.icon name="alert" />
         <p><strong>{item.monitor.name} is down</strong> {since(item)}</p>

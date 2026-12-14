@@ -22,6 +22,8 @@ struct MonitorsLiveView {
     let organizationId: UUID
     /// Admins and responders change monitors; observers only read.
     var canManage = false
+    /// For admins: nobody receives the organization's alerts.
+    var noResponder = false
     var modal: MonitorModal? = nil
 
     var newForm: FormValues? {

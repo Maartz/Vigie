@@ -7,6 +7,8 @@ struct MonitorsLive: LivePage {
         let organizationId: UUID
         var monitors: [MonitorHistory] = []
         var canManage = false
+        /// For admins: nobody receives the organization's alerts.
+        var noResponder = false
         var accessRemoved = false
         /// What the URL opens over the list: `?new`, `?peek=<id>` or `?edit=<id>`.
         var modal: MonitorModal?
@@ -107,7 +109,8 @@ struct MonitorsLive: LivePage {
             return AccessRemovedView().render()
         }
         return MonitorsLiveView(
-            monitors: state.monitors, organizationId: state.organizationId, canManage: state.canManage, modal: state.modal
+            monitors: state.monitors, organizationId: state.organizationId, canManage: state.canManage,
+            noResponder: state.noResponder, modal: state.modal
         ).render()
     }
 
@@ -119,6 +122,10 @@ struct MonitorsLive: LivePage {
         var next = state
         next.canManage = member.can(.manageMonitors)
         next.monitors = try await history(MonitorsContext(member: member, repo: conn.repo()))
+        next.noResponder = false
+        if member.can(.manageMembers) {
+            next.noResponder = try await !MembersContext(member: member, repo: conn.repo()).hasActiveResponder()
+        }
         return next
     }
 }

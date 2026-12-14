@@ -15,8 +15,8 @@ struct AccountsContext: Sendable {
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let organization = organization.trimmingCharacters(in: .whitespacesAndNewlines)
         var errors = ValidationErrors()
-        if organization.isEmpty {
-            errors.add(field: "organization", "Enter your organization's name")
+        if let problem = OrganizationsContext.nameProblem(organization) {
+            errors.add(field: "organization", problem)
         }
         if email.isEmpty || !email.contains("@") {
             errors.add(field: "email", "Enter a valid email address")

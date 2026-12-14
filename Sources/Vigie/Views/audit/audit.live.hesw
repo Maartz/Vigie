@@ -1,0 +1,39 @@
+<main class="container">
+    <div class="page-header">
+        <div>
+            <h1>Audit log</h1>
+            <p>Every change in your organization, who made it and when. Nothing here can be edited or deleted.</p>
+        </div>
+    </div>
+
+    <section class="card empty" :if={events.isEmpty}>
+        <h2>Nothing recorded yet</h2>
+        <p class="muted">Changes to monitors and members will show up here.</p>
+    </section>
+
+    <section class="card flush" :if={!events.isEmpty}>
+        <table class="table audit">
+            <thead>
+                <tr>
+                    <th scope="col" style="width: 18%">When</th>
+                    <th scope="col" style="width: 24%">Who</th>
+                    <th scope="col" style="width: 22%">What</th>
+                    <th scope="col">Details</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr :for={event in events} :key={event.id}>
+                    <td class="muted">{when(event)}</td>
+                    <td><span class={isVigie(event) ? "pill small" : ""}>{event.actorEmail}</span></td>
+                    <td><code>{event.action}</code></td>
+                    <td>
+                        <ul class="audit-details">
+                            <li :for={line in details(event)} :key={line}>{line}</li>
+                            <li :if={event.reason != nil} class="audit-reason">Reason: {event.reason ?? ""}</li>
+                        </ul>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+</main>

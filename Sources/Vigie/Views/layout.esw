@@ -19,12 +19,16 @@
                 <a href="/monitors" aria-current="<%= current("/monitors") %>">Monitors</a>
                 <% if let organization { %>
                 <a href="/status/<%= organization.id %>" aria-current="<%= current("/status") %>">Status page</a>
+                <a href="/organization" aria-current="<%= current("/organization") %>">Organization</a>
+                <% } %>
+                <% if canViewAudit { %>
+                <a href="/audit" aria-current="<%= current("/audit") %>">Audit log</a>
                 <% } %>
             </nav>
             <span class="nav-spacer"></span>
             <% if let organization { %>
             <% if otherOrganizations.isEmpty { %>
-            <span class="org-name"><%= organization.name %></span>
+            <a class="org-name" href="/organization"><%= organization.name %></a>
             <% } else { %>
             <details class="org-switcher">
                 <summary><%= organization.name %></summary>
@@ -35,6 +39,7 @@
                         <button type="submit"><%= other.name %></button>
                     </.form>
                     <% } %>
+                    <a class="org-menu-link" href="/organization?new">New organization…</a>
                 </div>
             </details>
             <% } %>

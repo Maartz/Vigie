@@ -9,34 +9,6 @@ private func modal(_ page: TestResponse) throws -> String? {
     try page.text.firstMatch(of: Regex(#"<dialog class="modal[^"]*" id="monitors-modal"[\s\S]*</dialog>"#)).map { String($0.0) }
 }
 
-/// A live page bound to one reader's request, so that ESW's `LiveSession` can drive it
-/// as the browser would. RoostTest has no live client: an event needs the page's stream
-/// open, and `TestApp` can't hold it open (FRICTIONS #54).
-private struct Connected<Page: LivePage>: Interactive {
-    let page: Page
-    let conn: Connection
-
-    func mount(_ context: LiveContext) async throws -> Page.State { try await page.mount(conn, context: context) }
-    func handleParams(_ location: LiveLocation, state: Page.State) async throws -> Page.State {
-        try await page.handleParams(location, state: state, conn: conn)
-    }
-    func handleEvent(_ event: LiveEvent, state: Page.State) async throws -> Page.State {
-        try await page.handleEvent(event, state: state, conn: conn)
-    }
-    func render(_ state: Page.State) -> ESWLiveRender { page.render(state) }
-}
-
-/// The list as `user` opens it at `url`, connected.
-private func list(at url: String, as user: User, in organization: UUID, repo: any Repo) async throws -> LiveSession<Connected<MonitorsLive>> {
-    let conn = Connection(request: HTTPRequest(method: .get, scheme: "http", authority: "vigie.test", path: url))
-        .assign(RepositoryKey.self, value: repo)
-        .setCurrentUser(user)
-        .putSessionValue(OrganizationsContext.sessionKey, organization.uuidString)
-    let session = try await LiveSession(view: Connected(page: MonitorsLive(), conn: conn), context: LiveContext(location: LiveLocation(url: url)))
-    _ = try await session.connect()
-    return session
-}
-
 @Test("The list opens a monitor, the new form and the edit form in a modal, from its URL")
 func listOpensModalsFromItsURL() async throws {
     try await withTestDatabase(Vigie.self) { repo in
@@ -127,7 +99,7 @@ func modalFormsSaveThenShowTheMonitor() async throws {
         let shop = try await makeMonitor("Shop", for: ada, in: repo)
         let context = try await monitors(of: ada, in: repo)
         func open(_ url: String) async throws -> LiveSession<Connected<MonitorsLive>> {
-            try await list(at: url, as: ada, in: acme.id, repo: repo)
+            try await connect(MonitorsLive(), at: url, as: ada, in: acme.id, repo: repo)
         }
         let fields = ["kind": "http", "url": "https://api.example.com", "periodMinutes": "60", "webhookUrl": ""]
         func values(_ name: String, _ fields: [String: String] = fields) -> [String: [String]] {

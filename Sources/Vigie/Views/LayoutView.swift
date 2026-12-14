@@ -19,6 +19,11 @@ struct LayoutView {
         conn.memberOrganizations.filter { $0.id != conn.currentOrganizationID }
     }
 
+    /// Admins and observers read the audit log.
+    var canViewAudit: Bool {
+        conn.currentRole?.can(.viewAudit) == true
+    }
+
     func current(_ prefix: String) -> String {
         conn.request.path?.hasPrefix(prefix) == true ? "page" : "false"
     }

@@ -1,0 +1,20 @@
+import Roost
+
+@ESWTemplate("audit.live.hesw")
+struct AuditView {
+    let events: [AuditEvent]
+
+    func when(_ event: AuditEvent) -> String {
+        event.createdAt.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    /// The event's details, such as "name: Shop → Shop v2", one per line.
+    func details(_ event: AuditEvent) -> [String] {
+        let fields = (try? JSONDecoder().decode([String: String].self, from: Data(event.details.utf8))) ?? [:]
+        return fields.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }
+    }
+
+    func isVigie(_ event: AuditEvent) -> Bool {
+        event.actorId == nil
+    }
+}
