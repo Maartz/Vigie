@@ -102,6 +102,7 @@ func readingTheAPI() async throws {
         #expect(monitors.compactMap { $0["name"] as? String } == ["Shop", "Blog"])
         #expect(monitors.first?["status"] as? String == "down")
         #expect(monitors.last?["latency_ms"] as? Int == 80)
+        #expect(monitors.last?["failure"] is NSNull)
         #expect(list.header("X-RateLimit-Limit") == "60")
 
         let shop = try await app.get("/api/v1/monitors/\(acme.shop.id)", headers: bearer(secret))

@@ -1607,6 +1607,22 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   dire que le délai est ignoré.
 - **Statut : à signaler.**
 
+## 75. `page(size:page:)` ne garde pas la page dans les bornes
+
+- **Vu (14/12, pagination) :** `Query.page(size:page:)` de Spectro calcule `OFFSET
+  (page - 1) * size` sans regarder `page`. Un `?page=0` venu d'une URL donne un `OFFSET`
+  négatif, que PostgreSQL refuse : une erreur 500 au lieu de la page 1. Un `?page=9`
+  sur 5 pages rend une page vide, ce qu'une API veut, mais pas une liste à l'écran, qui
+  doit montrer la dernière. Pour ramener la page dans les bornes, il faut le total
+  avant l'`OFFSET`, que `page` compte mais ne laisse pas utiliser.
+- **Contourné :** `Query.paginate(_:size:clamped:)` dans Vigie, qui compte, borne, puis
+  lit la page. Le composant `Pager` (Précédent, Suivant, « 26–50 of 120 ») est écrit
+  aussi dans l'app.
+- **Attendu :** que `page` refuse une page inférieure à 1 avec une erreur claire, et
+  propose de borner (`page(size:page:clamped:)`). Un composant de pagination ESW, avec
+  `aria-disabled` et les liens `esw-patch`, servirait à toutes les listes.
+- **Statut : à signaler.**
+
 ## 23. Pas d'équivalent des routes vérifiées (`~p`)
 
 - **Vu :** Vigie contient 29 chemins écrits en dur, dans des `redirect(to: "/...")`, des
@@ -1701,6 +1717,10 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   `Retry-After`, et renvoie un 429 en JSON. Les compteurs vivent dans le store de l'app,
   donc partagés entre instances avec Valkey. `conn.bearerToken` et `conn.decode(as:)`
   ont fait le reste : l'API tient en deux contrôleurs, sans dépendance de plus.
+- **`JobContext(repository:queue:mailer:)` public (14/12) :** un test lance
+  `CheckMonitorJob().execute(parameters:context:)` à la main, avec une file qui n'exécute
+  rien, puis lit `pending(_:)` : le check de confirmation, son délai de 20 s et son
+  paramètre se vérifient sans attendre ni boucler (voir #74).
 - **Champs par key path (`form[\Monitor.name]`) et `Permitted<Monitor>` :** plus de
   struct `CreateMonitorInput` à tenir à jour ; renommer une propriété casse la
   compilation du template au lieu de vider le champ.

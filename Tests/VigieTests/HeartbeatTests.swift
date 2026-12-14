@@ -145,7 +145,7 @@ func heartbeatGoesSilent() async throws {
         #expect(try await repo.get(Monitor.self, id: backups.id)?.lastStatus == "down")
         let emails = await app.mailbox.sentEmails
         #expect(emails.map(\.subject) == ["Backups is down"])
-        #expect(emails.first?.body.hasPrefix("Backups (a ping every 60 min) went from up to down.") == true)
+        #expect(emails.first?.body.hasPrefix("Backups (a ping every 60 min) went from up to down.\nReason: No ping for ") == true)
         #expect(try await repo.query(Incident.self).where { $0.monitorId == backups.id }.all().count == 1)
 
         // A minute later it's still silent: no second down check, no second mail.

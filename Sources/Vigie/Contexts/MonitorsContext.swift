@@ -171,7 +171,51 @@ struct MonitorsContext: ResourceContext {
     }
 
     func history(since date: Date) async throws -> [MonitorHistory] {
-        let monitors = try await list()
+        try await histories(of: list(), since: date)
+    }
+
+    /// A page of the monitors Vigie checks, in the order they were added, for the API.
+    func list(page number: Int, size: Int) async throws -> (monitors: [Monitor], pagination: Pagination) {
+        let (monitors, pagination) = try await self.monitors.query()
+            .where { $0.archivedAt.isNull() }
+            .orderBy(\.createdAt, .asc)
+            .orderBy(\.id, .asc)
+            .paginate(number, size: size, clamped: false)
+        return (monitors, pagination)
+    }
+
+    /// How many monitors a page of the list shows.
+    static let pageSize = 25
+
+    /// A page of the monitors Vigie checks, with their checks since `date`: those down
+    /// first, then those in maintenance, then the others as they were added.
+    func page(_ number: Int, since date: Date, size: Int = Self.pageSize) async throws -> (monitors: [MonitorHistory], pagination: Pagination) {
+        let (monitors, pagination) = try await self.monitors.query()
+            .where { $0.archivedAt.isNull() }
+            .orderBy(sql: { "CASE \($0.lastStatus) WHEN 'down' THEN 0 WHEN 'maintenance' THEN 1 ELSE 2 END" })
+            .orderBy(\.createdAt, .asc)
+            .orderBy(\.name, .asc)
+            .paginate(number, size: size)
+        return (try await histories(of: monitors, since: date), pagination)
+    }
+
+    /// The list's header, whatever its page: how many monitors and how many up, their
+    /// average latency, and those down with their checks since `date`.
+    func summary(since date: Date) async throws -> MonitorSummary {
+        let checked = self.monitors.query().where { $0.archivedAt.isNull() }
+        // In the list's order, which puts them first.
+        let down = try await checked.where { $0.lastStatus == "down" }.orderBy(\.createdAt, .asc).orderBy(\.name, .asc).all()
+        return try await MonitorSummary(
+            total: checked.count(),
+            up: checked.where { $0.lastStatus == "up" }.count(),
+            maintenance: checked.where { $0.lastStatus == Check.maintenance }.count(),
+            averageLatency: checked.avg { $0.lastLatencyMs }.map { Int($0.rounded()) },
+            down: histories(of: down, since: date)
+        )
+    }
+
+    private func histories(of monitors: [Monitor], since date: Date) async throws -> [MonitorHistory] {
+        guard !monitors.isEmpty else { return [] }
         let checks = try await self.monitors.repo.query(Check.self)
             .where { $0.monitorId.in(monitors.map(\.id)) && $0.createdAt >= date }
             .orderBy(\.createdAt, .asc)
@@ -223,6 +267,15 @@ extension Monitor {
     }
 }
 
+/// The monitors list's header.
+struct MonitorSummary: Sendable {
+    var total = 0
+    var up = 0
+    var maintenance = 0
+    var averageLatency: Int?
+    var down: [MonitorHistory] = []
+}
+
 struct MonitorHistory: Sendable {
     let monitor: Monitor
     let checks: [Check]
@@ -234,8 +287,15 @@ struct MonitorHistory: Sendable {
     }
 }
 
-enum MonitorEvent: Codable, Sendable {
-    case checked
+/// A monitor of the organization was checked or changed.
+struct MonitorEvent: Codable, Sendable {
+    /// Which one, nil for several.
+    var monitor: UUID?
+    /// False when only its checks moved: its status, its place in the list and the list's
+    /// header stay, so a page that doesn't show it has nothing to read again.
+    var statusChanged = true
+
+    static let checked = MonitorEvent()
 
     static func topic(_ organizationId: UUID) -> String {
         "monitors:\(organizationId)"
@@ -245,7 +305,8 @@ enum MonitorEvent: Codable, Sendable {
         "monitor:\(id)"
     }
 
-    static func broadcast(_ event: MonitorEvent = .checked, for monitor: Monitor) async {
+    static func broadcast(for monitor: Monitor, statusChanged: Bool = true) async {
+        let event = MonitorEvent(monitor: monitor.id, statusChanged: statusChanged)
         await vigiePubSub.broadcast(event, to: topic(monitor.organizationId))
         await vigiePubSub.broadcast(event, to: topic(monitor: monitor.id))
     }

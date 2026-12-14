@@ -3,10 +3,8 @@ import Roost
 /// The API's incidents, read with any token.
 @Controller
 struct APIIncidentController {
-    /// How many incidents `?state=all` lists, the latest first.
-    static let page = 50
-
-    /// GET /api/v1/incidents: the open ones; `?state=all` for the last 50.
+    /// GET /api/v1/incidents: the open ones, or all with `?state=all`, the latest first;
+    /// `?page=` and `?per_page=` (50, at most 100).
     func index() async throws -> Connection {
         try await conn.api {
             let state = conn.queryParams["state"] ?? "open"
@@ -15,15 +13,20 @@ struct APIIncidentController {
                 errors.add(field: "state", "Use open or all")
                 throw errors
             }
+            let (number, size) = try API.requestedPage(conn)
             let repo = conn.repo()
             let organizationId = try conn.apiClient.organizationId
             let monitors = try await repo.query(Monitor.self).where { $0.organizationId == organizationId }.all()
             let ids = monitors.map(\.id)
-            guard !ids.isEmpty else { return try conn.api(API.Incidents(incidents: [])) }
-            let incidents = state == "open"
-                ? try await repo.query(Incident.self).where { $0.monitorId.in(ids) && $0.closedAt.isNull() }.orderBy(\.startedAt, .desc).all()
-                : try await repo.query(Incident.self).where { $0.monitorId.in(ids) }.orderBy(\.startedAt, .desc).limit(Self.page).all()
-            return try await conn.api(API.Incidents(incidents: Self.bodies(incidents, monitors: monitors, repo: repo)))
+            guard !ids.isEmpty else {
+                return try conn.api(API.Incidents(incidents: [], page: API.PageBody(Pagination(number: number, size: size))))
+            }
+            let query = state == "open"
+                ? repo.query(Incident.self).where { $0.monitorId.in(ids) && $0.closedAt.isNull() }
+                : repo.query(Incident.self).where { $0.monitorId.in(ids) }
+            let (incidents, pagination) = try await query.orderBy(\.startedAt, .desc).orderBy(\.id, .asc)
+                .paginate(number, size: size, clamped: false)
+            return try await conn.api(API.Incidents(incidents: Self.bodies(incidents, monitors: monitors, repo: repo), page: API.PageBody(pagination)))
         }
     }
 

@@ -42,33 +42,36 @@ struct UptimeContext {
     /// after it (`MaintenanceContext.settle`) waits too: the site may still be starting.
     /// Returns true then, for `CheckMonitorJob` to check again sooner.
     @discardableResult
-    func record(_ status: String, latency: Int? = nil, for monitor: Monitor) async throws -> Bool {
+    func record(_ status: String, latency: Int? = nil, failure: String? = nil, for monitor: Monitor) async throws -> Bool {
         let id = monitor.id
         let webhooks = jobs != nil
-        let (incident, escalation, settling): (UUID?, Duration?, Bool) = try await repo.transaction { tx in
+        let (incident, escalation, settling, statusChanged): (UUID?, Duration?, Bool, Bool) = try await repo.transaction { tx in
             let current = try await tx.query(Monitor.self).where { $0.id == id }.lock(.update).firstOrFail()
             // Archived while its check ran: nothing to record.
-            guard !current.isArchived else { return (nil, nil, false) }
+            guard !current.isArchived else { return (nil, nil, false, false) }
             let maintenance = try await MaintenanceContext.active(for: id, in: tx) != nil
             var settling = false
             if !maintenance, status == "down", current.lastStatus == Check.maintenance {
                 settling = try await MaintenanceContext.settling(for: id, in: tx) != nil
             }
             let quiet = maintenance || settling
+            let changed = current.lastStatus != (quiet ? Check.maintenance : status)
             _ = try await tx.update(Monitor.self, id: id, Changes<Monitor>()
                 .setting(\.lastStatus, to: quiet ? Check.maintenance : status)
                 .setting(\.lastLatencyMs, to: latency)
+                .setting(\.lastFailure, to: status == "down" ? failure : nil)
                 .setting(\.lastCheckedAt, to: Date()))
 
             var check = Check()
             check.monitorId = id
             check.status = quiet && status == "down" ? Check.maintenance : status
             check.latencyMs = latency
+            check.failure = status == "down" ? failure : nil
             _ = try await tx.insert(check)
             if quiet {
-                return (status == "up" ? try await Self.trackIncident(of: current, status: status, repo: tx) : nil, nil, settling)
+                return (status == "up" ? try await Self.trackIncident(of: current, status: status, repo: tx) : nil, nil, settling, changed)
             }
-            let incident = try await Self.trackIncident(of: current, status: status, repo: tx)
+            let incident = try await Self.trackIncident(of: current, status: status, failure: failure, repo: tx)
             // Going down returns an incident only when it opens or goes down again.
             var escalation: Duration?
             if status == "down", let incident,
@@ -77,23 +80,32 @@ struct UptimeContext {
                 escalation = Escalation.delay(of: opened, in: organization)
             }
 
-            guard let previous = current.lastStatus, previous != status else { return (incident, escalation, false) }
+            guard let previous = current.lastStatus, previous != status else { return (incident, escalation, false, changed) }
             let afterMaintenance = previous == Check.maintenance
             // A window that ends on a site that answers is no news, unless an incident recovered.
-            if afterMaintenance, status == "up", incident == nil { return (incident, escalation, false) }
+            if afterMaintenance, status == "up", incident == nil { return (incident, escalation, false, changed) }
             let recipients = try await OrganizationsContext(repo: tx).responderEmails(of: current.organizationId)
             let link = try incident.map { "War room: \(try Roost.url("/incidents/\($0)"))" } ?? Roost.url("/monitors")
             let change = afterMaintenance ? "is \(status) after its maintenance window" : "went from \(previous) to \(status)"
+            // Why it's down, or how long it was.
+            var detail: (line: String, note: String)?
+            if status == "down", let failure {
+                detail = ("Reason: \(failure).", failure)
+            } else if status == "up", previous == "down", let incident,
+                      let outage = IncidentLog.outages(in: try await IncidentLog.entries(of: incident, in: tx)).last {
+                let spoken = outage.duration.spoken
+                detail = ("Down for \(spoken).", "down for \(spoken)")
+            }
 
             try await MonitorAlert.enqueue(
                 for: current, incident: incident, recipients: recipients, webhooks: webhooks, in: tx,
                 subject: "\(current.name) is \(status)",
-                body: "\(current.name) (\(current.target)) \(change).\n\n\(link)",
-                webhookText: "\(current.name) is \(status): \(current.target)"
+                body: "\(current.name) (\(current.target)) \(change).\n" + (detail.map { "\($0.line)\n" } ?? "") + "\n\(link)",
+                webhookText: "\(current.name) is \(status): \(current.target)" + (detail.map { " (\($0.note))" } ?? "")
             )
-            return (incident, escalation, false)
+            return (incident, escalation, false, changed)
         }
-        await MonitorEvent.broadcast(for: monitor)
+        await MonitorEvent.broadcast(for: monitor, statusChanged: statusChanged)
         if let incident {
             await IncidentEvent.broadcast(incident)
         }
@@ -136,7 +148,7 @@ struct UptimeContext {
     /// again. Each step writes its entry, signed by Vigie. Returns the incident it changed,
     /// or the one still open when the monitor was down before a maintenance window and
     /// still is after it.
-    private static func trackIncident(of monitor: Monitor, status: String, repo: any Repo) async throws -> UUID? {
+    private static func trackIncident(of monitor: Monitor, status: String, failure: String? = nil, repo: any Repo) async throws -> UUID? {
         let now = Date.now
         let monitorId = monitor.id
         if status == "down", monitor.lastStatus != "down" {
@@ -159,7 +171,9 @@ struct UptimeContext {
             incident.monitorId = monitorId
             incident.startedAt = now
             let opened = try await repo.insert(incident)
-            try await IncidentLog.write(.opened, incident: opened.id, in: repo)
+            // A heartbeat's reason is its silence, which the default sentence says.
+            let reason = monitor.isHeartbeat ? nil : failure.map { "\(monitor.name) stopped answering: \($0)." }
+            try await IncidentLog.write(.opened, body: reason, incident: opened.id, in: repo)
             return opened.id
         } else if status == "up", monitor.lastStatus != "up" {
             // Down, in maintenance, or not checked yet.

@@ -11,6 +11,8 @@ struct StatusLive: LivePage {
         var form = FormValues([:])
         /// What subscribing did.
         var notice: String?
+        /// When `page` was read.
+        var loadedAt = Date.now
     }
 
     func title(_ state: State) -> String? {
@@ -43,11 +45,21 @@ struct StatusLive: LivePage {
     }
 
     /// A check, or an update a responder published: the page reads everything again.
-    func handleInfo(_: MonitorEvent, state: State, conn: Connection) async throws -> State {
+    func handleInfo(_ event: MonitorEvent, state: State, conn: Connection) async throws -> State {
+        // With many monitors, a check arrives every second or so: one that changes no status
+        // waits for the next after `Self.calm`. A status that changes shows at once.
+        let now = Date.now
+        if !event.statusChanged, now.timeIntervalSince(state.loadedAt) < Self.calm {
+            return state
+        }
         var next = state
         next.page = try await StatusPage.load(state.organizationId, repo: conn.repo())
+        next.loadedAt = now
         return next
     }
+
+    /// How long the page keeps what it shows before a check that changes no status reads it again.
+    static let calm: TimeInterval = 10
 
     func render(_ state: State) -> ESWLiveRender {
         StatusLiveView(page: state.page, form: state.form, notice: state.notice).render()

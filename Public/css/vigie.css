@@ -421,3 +421,27 @@ input[type="date"], input[type="datetime-local"] {
 .api-help ul { padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
 .api-help pre { margin: 10px 0 0; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--bg); overflow-x: auto; }
 .api-help code { font-size: 13px; }
+
+/* Why a monitor is down, in place of its latency. */
+.failure {
+    color: var(--down-text);
+}
+
+/* Previous and next under a long list. */
+.pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+}
+.pager-range {
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 13px;
+}
+.pager [aria-disabled="true"] {
+    opacity: .4;
+    pointer-events: none;
+}

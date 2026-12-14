@@ -107,6 +107,17 @@ for monitor in monitors:
     print(f"      {monitor['status']:<11} {monitor['name']} ({monitor['kind']})")
 if not monitors:
     print("      no monitor: create one to check the rest")
+page = parsed.get("page") if isinstance(parsed, dict) else None
+check("the list says its page: number, per_page, total, pages",
+      isinstance(page, dict) and {"number", "per_page", "total", "pages"} <= page.keys(), f"page: {page!r}")
+if isinstance(page, dict):
+    print(f"      page {page.get('number')} of {page.get('pages')}, {page.get('total')} monitor(s), {page.get('per_page')} a page")
+status, _, parsed = request("GET", "/monitors?per_page=1", token=args.token)
+expect("?per_page=1: 200, one monitor at most", status, parsed, 200)
+check("?per_page=1 lists one monitor at most", isinstance(parsed, dict) and len(parsed.get("monitors", [])) <= 1,
+      f"got {len(parsed.get('monitors', [])) if isinstance(parsed, dict) else parsed}")
+status, _, parsed = request("GET", "/monitors?per_page=0", token=args.token)
+expect("?per_page=0: 422", status, parsed, 422)
 monitor = monitors[0] if monitors else None
 if monitor:
     status, _, parsed = request("GET", f"/monitors/{monitor['id']}", token=args.token)
@@ -115,6 +126,12 @@ if monitor:
         check("its detail has uptime_24h, open_incident_id and maintenance",
               {"monitor", "uptime_24h", "open_incident_id", "maintenance"} <= parsed.keys(), f"keys: {sorted(parsed)}")
         print(f"      uptime 24 h: {parsed.get('uptime_24h')}")
+        body = parsed.get("monitor") or {}
+        check("its monitor has failure, null unless it's down",
+              "failure" in body and (body["failure"] is None or body.get("status") == "down"),
+              f"status {body.get('status')}, failure {body.get('failure')!r}")
+        if body.get("failure"):
+            print(f"      failing with: {body['failure']}")
 status, _, parsed = request("GET", f"/monitors/{uuid.uuid4()}", token=args.token)
 expect("a monitor that isn't the organization's: 404", status, parsed, 404, "No monitor here")
 

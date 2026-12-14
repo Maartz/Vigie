@@ -4,11 +4,13 @@ import Roost
 /// maintenance windows.
 @Controller
 struct APIMonitorController {
-    /// GET /api/v1/monitors: the monitors Vigie checks, archived ones left out.
+    /// GET /api/v1/monitors: the monitors Vigie checks, archived ones left out, in the
+    /// order they were added; `?page=` and `?per_page=` (50, at most 100).
     func index() async throws -> Connection {
         try await conn.api {
-            let monitors = try await context().list()
-            return try conn.api(API.Monitors(monitors: monitors.map(API.MonitorBody.init)))
+            let (number, size) = try API.requestedPage(conn)
+            let (monitors, pagination) = try await context().list(page: number, size: size)
+            return try conn.api(API.Monitors(monitors: monitors.map(API.MonitorBody.init), page: API.PageBody(pagination)))
         }
     }
 

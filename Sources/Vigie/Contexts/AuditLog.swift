@@ -23,6 +23,18 @@ enum AuditLog {
         _ = try await tx.insert(event)
     }
 
+    /// How many events a page of the log shows.
+    static let pageSize = 50
+
+    /// A page of the organization's trail, newest first.
+    static func page(_ number: Int, of organization: UUID, size: Int = pageSize, in repo: any Repo) async throws -> (events: [AuditEvent], pagination: Pagination) {
+        let (events, pagination) = try await repo.query(AuditEvent.self)
+            .where { $0.organizationId == organization }
+            .orderBy(\.id, .desc)
+            .paginate(number, size: size)
+        return (events, pagination)
+    }
+
     static func events(of organization: UUID, limit: Int = 200, in repo: any Repo) async throws -> [AuditEvent] {
         try await repo.query(AuditEvent.self)
             .where { $0.organizationId == organization }

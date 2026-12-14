@@ -5,9 +5,10 @@
             <p>{subtitle}</p>
         </div>
         <div class="header-actions">
-            <div class="summary" :if={!monitors.isEmpty}>
+            <div class="summary" :if={summary.total > 0}>
                 <span class="pill up"><span class="dot"></span>{upCount} up</span>
                 <span class="pill down" :if={!down.isEmpty}><span class="dot"></span>{down.count} down</span>
+                <span class="pill maintenance" :if={summary.maintenance > 0}><span class="dot"></span>{summary.maintenance} in maintenance</span>
                 <span class="pill mono" :if={averageLatency != nil}>{averageLatency ?? ""}</span>
             </div>
             <a class="btn primary" :if={canManage} href="/monitors?new" esw-patch>New monitor</a>
@@ -20,19 +21,25 @@
         <a class="btn" href="/organization">Manage members</a>
     </div>
 
-    <div :for={item in down} :key={item.monitor.id} class="alert" role="alert">
+    <div :for={item in downBanners} :key={item.monitor.id} class="alert" role="alert">
         <.icon name="alert" />
         <p><strong>{item.monitor.name} is down</strong> {since(item)}</p>
         <a href={"/monitors?peek=\(item.monitor.id)"} esw-patch>View monitor</a>
     </div>
 
-    <section class="card empty" :if={monitors.isEmpty}>
+    <div class="alert" role="alert" :if={manyDown != nil}>
+        <.icon name="alert" />
+        <p><strong>{manyDown ?? ""}</strong> They're at the top of the list.</p>
+        <a :if={pagination.number > 1} href="/monitors?page=1" esw-patch>See them</a>
+    </div>
+
+    <section class="card empty" :if={summary.total == 0}>
         <h2>Nothing watched yet</h2>
         <p class="muted">Add a site Vigie checks every minute, or a heartbeat your cron job pings.</p>
         <a class="btn primary" :if={canManage} href="/monitors?new" esw-patch>New monitor</a>
     </section>
 
-    <section class="card flush" :if={!monitors.isEmpty}>
+    <section class="card flush" :if={summary.total > 0}>
         <table class="table">
             <thead>
                 <tr>
@@ -52,7 +59,7 @@
                     </th>
                     <td><.uptime-bars checks={item.checks} /></td>
                     <td class="num">{item.uptimeText}</td>
-                    <td class="num muted">{latency(item)}</td>
+                    <td class={latencyClass(item)}>{latency(item)}</td>
                     <td class="num">
                         <div class="actions">
                             <a class="btn icon" href={"/monitors?peek=\(item.monitor.id)"} esw-patch aria-label={"View \(item.monitor.name)"}><.icon name="eye" /></a>
@@ -63,6 +70,7 @@
                 </tr>
             </tbody>
         </table>
+        <.pager :if={pagination.pages > 1} pagination={pagination} path="/monitors" />
     </section>
 
     <section class="card flush" :if={!archived.isEmpty}>
@@ -92,10 +100,10 @@
         <a class="btn" href={"/status/\(organizationId)"}>Open it</a>
     </section>
 
-    <.modal :if={modal != nil} id="monitors-modal" title={modalTitle} close="/monitors" expand={modalExpand} wide={!peeked.isEmpty}>
-        <.monitor-form :if={newForm != nil} form={newForm ?? FormValues([:])} action="/monitors" method="post" submit="Add monitor" cancel="/monitors" id="new-monitor" live />
+    <.modal :if={modal != nil} id="monitors-modal" title={modalTitle} close={listPath} expand={modalExpand} wide={!peeked.isEmpty}>
+        <.monitor-form :if={newForm != nil} form={newForm ?? FormValues([:])} action="/monitors" method="post" submit="Add monitor" cancel={listPath} id="new-monitor" live />
         <.monitor-form :if={editing != nil} form={editForm} action={"/monitors/\(editing?.id.uuidString ?? "")"} method="put" submit="Save changes" cancel={"/monitors?peek=\(editing?.id.uuidString ?? "")"} locked id="edit-monitor" live />
         <.monitor-peek :for={page in peeked} :key={page.monitor.id} page={page} manage={canManage} />
-        <.archive-form :for={form in archiving} :key={"archive"} form={form} cancel="/monitors" />
+        <.archive-form :for={form in archiving} :key={"archive"} form={form} cancel={listPath} />
     </.modal>
 </main>

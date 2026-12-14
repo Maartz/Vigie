@@ -13,6 +13,8 @@ extension API {
         /// up, down, maintenance, or pending before the first check.
         let status: String
         @Nullable var latencyMs: Int?
+        /// Why a monitor that's down failed its last check, such as "HTTP 503".
+        @Nullable var failure: String?
         @Nullable var lastCheckedAt: Date?
         let archived: Bool
 
@@ -24,6 +26,7 @@ extension API {
             periodMinutes = monitor.isHeartbeat ? monitor.periodMinutes : nil
             status = monitor.lastStatus ?? "pending"
             latencyMs = monitor.lastLatencyMs
+            failure = monitor.lastStatus == "down" ? monitor.lastFailure : nil
             lastCheckedAt = monitor.lastCheckedAt
             archived = monitor.isArchived
         }
@@ -106,10 +109,49 @@ extension API {
     /// `{"monitors": […]}` rather than a bare array, so that a field can join later.
     struct Monitors: Encodable, Sendable {
         let monitors: [MonitorBody]
+        let page: PageBody
     }
 
     struct Incidents: Encodable, Sendable {
         let incidents: [IncidentBody]
+        let page: PageBody
+    }
+
+    /// Where a list is. A page past the last one is empty: a client reads pages until
+    /// `number` reaches `pages`.
+    struct PageBody: Encodable, Sendable {
+        let number: Int
+        let perPage: Int
+        let total: Int
+        let pages: Int
+
+        init(_ pagination: Pagination) {
+            number = pagination.number
+            perPage = pagination.size
+            total = pagination.total
+            pages = pagination.pages
+        }
+    }
+
+    /// How many rows a page holds, unless `per_page` says otherwise, and at most.
+    static let perPage = 50
+    static let maxPerPage = 100
+
+    /// The page a list request asks for: `?page=` from 1, `?per_page=` up to 100.
+    static func requestedPage(_ conn: Connection) throws -> (number: Int, size: Int) {
+        var errors = ValidationErrors()
+        func value(_ name: String, default fallback: Int, max: Int) -> Int {
+            guard let text = conn.queryParams[name] else { return fallback }
+            guard let number = Int(text), (1 ... max).contains(number) else {
+                errors.add(field: name, "Use a whole number from 1 to \(max)")
+                return fallback
+            }
+            return number
+        }
+        let number = value("page", default: 1, max: Int(Int32.max))
+        let size = value("per_page", default: perPage, max: maxPerPage)
+        guard errors.isValid else { throw errors }
+        return (number, size)
     }
 }
 

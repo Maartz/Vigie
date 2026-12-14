@@ -13,6 +13,10 @@ struct MonitorsLive: LivePage {
         /// What the URL opens over the list: `?new`, `?peek=<id>`, `?edit=<id>` or `?archive=<id>`.
         var modal: MonitorModal?
         var archived: [Monitor] = []
+        /// The list's page, `?page=` in its URL. A URL without it keeps the page, so that
+        /// opening and closing a modal stays where the reader was.
+        var pagination = Pagination(size: MonitorsContext.pageSize)
+        var summary = MonitorSummary()
     }
 
     func topics(_ conn: Connection, context _: LiveContext) throws -> [String] {
@@ -37,6 +41,10 @@ struct MonitorsLive: LivePage {
         let context = MonitorsContext(member: member, repo: conn.repo())
         let canManage = member.can(.manageMonitors)
         var next = state
+        if let page = location.value("page").flatMap(Int.init), page != state.pagination.number {
+            next.pagination.number = page
+            next = try await Self.refresh(next, as: member, conn)
+        }
         next.modal = nil
         if let id = location.value("peek").flatMap(UUID.init(uuidString:)) {
             next.modal = try? await .peek(MonitorShowView.load(id, context))
@@ -54,7 +62,12 @@ struct MonitorsLive: LivePage {
         return next
     }
 
-    func handleInfo(_: MonitorEvent, state: State, conn: Connection) async throws -> State {
+    func handleInfo(_ event: MonitorEvent, state: State, conn: Connection) async throws -> State {
+        // A check that leaves every status as it was, on a monitor this page doesn't show:
+        // nothing to read again. With many monitors, most checks are such.
+        if !event.statusChanged, let id = event.monitor, !Self.shows(id, state) {
+            return state
+        }
         guard let member = try await Member.of(conn, in: state.organizationId) else {
             return State(organizationId: state.organizationId, accessRemoved: true)
         }
@@ -85,7 +98,7 @@ struct MonitorsLive: LivePage {
                     case let .edit(monitor, _): try await context.update(monitor.id, with: changes)
                     case .peek, .archive: throw LiveError.invalidEvent
                     }
-                    next.monitors = try await Self.history(context)
+                    next = try await Self.refresh(next, as: member, conn)
                     try LiveNavigation.patch(to: "/monitors?peek=\(saved.id)")
                 } else {
                     _ = try await Monitor.validate(changes)
@@ -100,12 +113,12 @@ struct MonitorsLive: LivePage {
             do {
                 try await context.archive(monitor.id, reason: values["reason"] ?? "")
                 next = try await Self.refresh(next, as: member, conn)
-                try LiveNavigation.patch(to: "/monitors")
+                try LiveNavigation.patch(to: Self.listPath(next))
             } catch let errors as ValidationErrors {
                 next.modal = state.modal?.with(FormValues(values, errors: errors))
             }
         case "close-modal":
-            try LiveNavigation.patch(to: "/monitors")
+            try LiveNavigation.patch(to: Self.listPath(state))
         default:
             throw LiveError.invalidEvent
         }
@@ -118,19 +131,30 @@ struct MonitorsLive: LivePage {
         }
         return MonitorsLiveView(
             monitors: state.monitors, organizationId: state.organizationId, canManage: state.canManage,
-            noResponder: state.noResponder, modal: state.modal, archived: state.archived
+            noResponder: state.noResponder, modal: state.modal, archived: state.archived,
+            pagination: state.pagination, summary: state.summary
         ).render()
     }
 
-    private static func history(_ context: MonitorsContext) async throws -> [MonitorHistory] {
-        try await context.history(since: .now.addingTimeInterval(-3600))
+    /// Whether the page shows the monitor: in its rows, its banners or its open card.
+    static func shows(_ id: UUID, _ state: State) -> Bool {
+        if case let .peek(page)? = state.modal, page.monitor.id == id { return true }
+        return state.monitors.contains { $0.monitor.id == id } || state.summary.down.contains { $0.monitor.id == id }
     }
 
+    /// The list at the reader's page.
+    static func listPath(_ state: State) -> String {
+        state.pagination.number > 1 ? "/monitors?page=\(state.pagination.number)" : "/monitors"
+    }
+
+    /// Reads the page again: its monitors with their last hour, and the header's counts.
     private static func refresh(_ state: State, as member: Member, _ conn: Connection) async throws -> State {
         var next = state
         next.canManage = member.can(.manageMonitors)
         let context = MonitorsContext(member: member, repo: conn.repo())
-        next.monitors = try await history(context)
+        let since = Date.now.addingTimeInterval(-3600)
+        (next.monitors, next.pagination) = try await context.page(state.pagination.number, since: since)
+        next.summary = try await context.summary(since: since)
         next.archived = try await context.archived()
         next.noResponder = false
         if member.can(.manageMembers) {

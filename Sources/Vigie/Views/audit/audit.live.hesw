@@ -40,5 +40,6 @@
                 </tr>
             </tbody>
         </table>
+        <.pager :if={pagination.pages > 1} pagination={pagination} path="/audit" />
     </section>
 </main>

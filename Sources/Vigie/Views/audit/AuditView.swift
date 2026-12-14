@@ -3,6 +3,7 @@ import Roost
 @ESWTemplate("audit.live.hesw")
 struct AuditView {
     let events: [AuditEvent]
+    var pagination = Pagination(size: AuditLog.pageSize)
 
     /// The days the export form offers first: the last 30.
     var exportFrom: String {

@@ -14,6 +14,26 @@ struct StatusPill: ESWComponent {
     }
 }
 
+/// Previous and next links under a long list, with where the reader is: "26–50 of 120".
+/// `path` is the list's URL, without a query.
+struct Pager: ESWComponent {
+    static func render(pagination: Pagination, path: String) -> ESWLiveRender {
+        let previous = "\(path)?page=\(pagination.number - 1)"
+        let next = "\(path)?page=\(pagination.number + 1)"
+        let range = pagination.range
+        let position = "Page \(pagination.number) of \(pagination.pages)"
+        return #live("""
+        <nav class="pager" aria-label="Pages">
+          <a :if={pagination.hasPrevious} class="btn small" href={previous} rel="prev" esw-patch>Previous</a>
+          <span :if={!pagination.hasPrevious} class="btn small" aria-disabled="true">Previous</span>
+          <span class="pager-range">{range}<span class="visually-hidden">, {position}</span></span>
+          <a :if={pagination.hasNext} class="btn small" href={next} rel="next" esw-patch>Next</a>
+          <span :if={!pagination.hasNext} class="btn small" aria-disabled="true">Next</span>
+        </nav>
+        """)
+    }
+}
+
 /// One bar per check, oldest on the left, keeping the newest `limit`.
 struct UptimeBars: ESWComponent {
     static func render(checks: [Check], limit: Int = 30, wide: Bool = false) -> ESWLiveRender {

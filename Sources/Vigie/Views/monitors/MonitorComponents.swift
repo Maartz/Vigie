@@ -35,7 +35,8 @@ struct MonitorFacts: ESWComponent {
         return #live("""
         <dl class="facts">
             <div><dt>Last check</dt><dd>{page.lastChecked}</dd></div>
-            <div :if={!monitor.isHeartbeat}><dt>Latency</dt><dd class="mono">{page.latency}</dd></div>
+            <div :if={page.failure != nil}><dt>Failing with</dt><dd class="mono failure">{page.failure ?? ""}</dd></div>
+            <div :if={!monitor.isHeartbeat && page.failure == nil}><dt>Latency</dt><dd class="mono">{page.latency}</dd></div>
             <div :if={monitor.isHeartbeat}><dt>Down after</dt><dd>{page.lateAfter} of silence</dd></div>
             <div :if={page.hasCertificate}><dt>Certificate</dt><dd class={certificateClass}>{page.certificateStatus}<span class="fact-note" :if={!page.certificateDate.isEmpty}>{page.certificateDate}</span></dd></div>
             <div><dt>Watching since</dt><dd>{page.watchingSince}</dd></div>

@@ -1,8 +1,8 @@
 import Roost
 
-/// The organization's audit trail, newest first, for admins and observers. It reads the
-/// trail again on each change in the organization, and shows Access removed once the
-/// reader can no longer see it.
+/// The organization's audit trail, newest first and 50 to a page (`?page=`), for admins
+/// and observers. It reads its page again on each change in the organization, and shows
+/// Access removed once the reader can no longer see it.
 struct AuditLive: LivePage {
     typealias Info = OrganizationEvent
 
@@ -10,6 +10,7 @@ struct AuditLive: LivePage {
         let organizationId: UUID
         /// nil once the reader's membership has ended or no longer shows the trail.
         var events: [AuditEvent]?
+        var pagination = Pagination(size: AuditLog.pageSize)
     }
 
     func title(_ state: State) -> String? {
@@ -28,7 +29,20 @@ struct AuditLive: LivePage {
         guard member.can(.viewAudit) else {
             throw NexusHTTPError(.forbidden, message: "Your role doesn't show the audit log")
         }
-        return try await State(organizationId: member.organizationId, events: AuditLog.events(of: member.organizationId, in: conn.repo()))
+        return try await Self.load(State(organizationId: member.organizationId), page: 1, conn)
+    }
+
+    func handleParams(_ location: LiveLocation, state: State, conn: Connection) async throws -> State {
+        guard state.events != nil, let page = location.value("page").flatMap(Int.init), page != state.pagination.number else {
+            return state
+        }
+        return try await Self.load(state, page: page, conn)
+    }
+
+    private static func load(_ state: State, page: Int, _ conn: Connection) async throws -> State {
+        var next = state
+        (next.events, next.pagination) = try await AuditLog.page(page, of: state.organizationId, in: conn.repo())
+        return next
     }
 
     func handleInfo(_: OrganizationEvent, state: State, conn: Connection) async throws -> State {
@@ -37,11 +51,10 @@ struct AuditLive: LivePage {
             next.events = nil
             return next
         }
-        next.events = try await AuditLog.events(of: state.organizationId, in: conn.repo())
-        return next
+        return try await Self.load(next, page: state.pagination.number, conn)
     }
 
     func render(_ state: State) -> ESWLiveRender {
-        state.events.map { AuditView(events: $0).render() } ?? AccessRemovedView().render()
+        state.events.map { AuditView(events: $0, pagination: state.pagination).render() } ?? AccessRemovedView().render()
     }
 }

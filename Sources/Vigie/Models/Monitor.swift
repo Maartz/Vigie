@@ -11,6 +11,8 @@ struct Monitor {
 
     @Column var lastStatus: String? // up, down or nil
     @Column var lastLatencyMs: Int?
+    /// Why the last check failed; nil when it answered.
+    @Column var lastFailure: String?
     @Column var lastCheckedAt: Date?
 
     @Column var webhookUrl: String?

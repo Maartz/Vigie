@@ -105,6 +105,11 @@ struct MonitorShowView {
         monitor.lastLatencyMs.map { "\($0) ms" } ?? "—"
     }
 
+    /// Why a site that's down failed its last check. A heartbeat's silence has its own fact.
+    var failure: String? {
+        monitor.lastStatus == "down" && !monitor.isHeartbeat ? monitor.lastFailure : nil
+    }
+
     var watchingSince: String {
         monitor.createdAt.formatted(date: .abbreviated, time: .omitted)
     }

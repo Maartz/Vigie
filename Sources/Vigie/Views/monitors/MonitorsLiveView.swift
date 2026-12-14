@@ -30,6 +30,27 @@ struct MonitorsLiveView {
     var modal: MonitorModal? = nil
     /// The archived monitors, which Vigie no longer checks.
     var archived: [Monitor] = []
+    /// The page of `monitors`.
+    var pagination = Pagination(size: MonitorsContext.pageSize)
+    /// The header's counts and the monitors down, whatever the page.
+    var summary = MonitorSummary()
+
+    /// Where closing a modal goes: the list at its page.
+    var listPath: String {
+        pagination.number > 1 ? "/monitors?page=\(pagination.number)" : "/monitors"
+    }
+
+    /// A banner each for up to three monitors down; past that, one for them all.
+    var downBanners: [MonitorHistory] {
+        summary.down.count > 3 ? [] : summary.down
+    }
+
+    /// "Shop, API, Docs and 4 more are down", when more than three are.
+    var manyDown: String? {
+        guard summary.down.count > 3 else { return nil }
+        let names = summary.down.prefix(3).map(\.monitor.name).joined(separator: ", ")
+        return "\(names) and \(summary.down.count - 3) more are down."
+    }
 
     var newForm: FormValues? {
         guard case let .new(form)? = modal else { return nil }
@@ -87,31 +108,40 @@ struct MonitorsLiveView {
     }
 
     var down: [MonitorHistory] {
-        monitors.filter { $0.monitor.lastStatus == "down" }
+        summary.down
     }
 
     var upCount: Int {
-        monitors.filter { $0.monitor.lastStatus == "up" }.count
+        summary.up
     }
 
     var subtitle: String {
-        switch monitors.count {
+        switch summary.total {
         case 0: "Nothing watched yet"
-        case 1: "1 site, checked every minute"
-        default: "\(monitors.count) sites, checked every minute"
+        case 1: "1 monitor"
+        default: "\(summary.total) monitors"
         }
     }
 
     var averageLatency: String? {
-        let latencies = monitors.compactMap(\.monitor.lastLatencyMs)
-        return latencies.isEmpty ? nil : "avg \(latencies.reduce(0, +) / latencies.count) ms"
+        summary.averageLatency.map { "avg \($0) ms" }
     }
 
+    /// Its latency, or why it's down.
     func latency(_ item: MonitorHistory) -> String {
-        item.monitor.lastLatencyMs.map { "\($0) ms " } ?? "-"
+        if let failure = failure(item) { return failure }
+        return item.monitor.lastLatencyMs.map { "\($0) ms " } ?? "-"
+    }
+
+    func latencyClass(_ item: MonitorHistory) -> String {
+        failure(item) == nil ? "num muted" : "num failure"
+    }
+
+    private func failure(_ item: MonitorHistory) -> String? {
+        item.monitor.lastStatus == "down" ? item.monitor.lastFailure : nil
     }
 
     func since(_ item: MonitorHistory) -> String {
-        item.downSince.map { "since" + $0.formatted(date: .omitted, time: .shortened) } ?? ""
+        item.downSince.map { "since " + $0.formatted(date: .omitted, time: .shortened) } ?? ""
     }
 }

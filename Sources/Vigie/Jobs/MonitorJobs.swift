@@ -13,7 +13,8 @@ struct CheckAllMonitorsJob: RoostJob {
             if !monitor.isHeartbeat {
                 try await context.queue.push(CheckMonitorJob.self, parameters: .init(monitorID: monitor.id))
             } else if try await uptime.missedPing(monitor) {
-                try await uptime.record("down", for: monitor)
+                let silence = Date.now.timeIntervalSince(monitor.lastCheckedAt ?? monitor.createdAt)
+                try await uptime.record("down", failure: "No ping for \(silence.spoken)", for: monitor)
             }
         }
     }
@@ -26,7 +27,22 @@ struct CheckMonitorJob: RoostJob {
         /// window: 0 for the check at the window's end. Absent from the minute's round,
         /// which leaves the rechecks to that one chain.
         var rechecks: Int? = nil
+        /// Set on the check that confirms a first failure.
+        var confirming: Bool? = nil
     }
+
+    /// What a request to the site gave.
+    enum Ping: Equatable, Sendable {
+        case answered(latency: Int)
+        /// Why, in a few words: "Timeout after 10 s", "HTTP 503".
+        case failed(String)
+    }
+
+    /// How long a request may take before the check fails.
+    static let requestTimeout: TimeInterval = 10
+    /// How soon Vigie checks again a site that answered and then failed, before it says so:
+    /// one failure can be a blip.
+    static let confirmation: Duration = .seconds(20)
 
     static var timeout: Duration {
         .seconds(15)
@@ -36,8 +52,19 @@ struct CheckMonitorJob: RoostJob {
         let uptime = UptimeContext(context)
         // A monitor archived since the job was queued isn't checked.
         guard let monitor = try await uptime.repo.get(Monitor.self, id: parameters.monitorID), !monitor.isArchived else { return }
-        let latency = await Self.ping(monitor.url)
-        let waiting = try await uptime.record(latency == nil ? "down" : "up", latency: latency, for: monitor)
+        let ping = await Self.ping(monitor.url)
+        // A site that answered fails once: nothing is recorded until a second check says so.
+        if case .failed = ping, monitor.lastStatus == "up", parameters.confirming != true {
+            try await context.queue.push(
+                Self.self, parameters: .init(monitorID: monitor.id, confirming: true),
+                options: JobOptions(delay: Self.confirmation)
+            )
+            return
+        }
+        let waiting = switch ping {
+        case let .answered(latency): try await uptime.record("up", latency: latency, for: monitor)
+        case let .failed(failure): try await uptime.record("down", failure: failure, for: monitor)
+        }
         // Just after a window, a failure isn't news yet: check again soon, a few times.
         if waiting, let rechecks = parameters.rechecks, rechecks < MaintenanceContext.rechecks {
             try await context.queue.push(
@@ -47,12 +74,37 @@ struct CheckMonitorJob: RoostJob {
         }
     }
 
-    static func ping(_ url: String) async -> Int? {
-        guard let url = URL(string: url) else { return nil }
+    static func ping(_ url: String) async -> Ping {
+        guard let url = URL(string: url), url.scheme != nil else { return .failed("Invalid URL") }
         let start = Date()
-        let response = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10)).1
-        guard let status = (response as? HTTPURLResponse)?.statusCode, status < 400 else { return nil }
-        return Int(Date().timeIntervalSince(start) * 1000)
+        do {
+            let response = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: requestTimeout)).1
+            guard let status = (response as? HTTPURLResponse)?.statusCode else { return .failed("Bad response") }
+            guard status < 400 else { return .failed("HTTP \(status)") }
+            return .answered(latency: Int(Date().timeIntervalSince(start) * 1000))
+        } catch {
+            return .failed(failure(error))
+        }
+    }
+
+    /// A request's error in a few words, for the list, the alert and the incident.
+    static func failure(_ error: any Error) -> String {
+        guard let error = error as? URLError else { return "Request failed" }
+        switch error.code {
+        case .timedOut: return "Timeout after \(Int(requestTimeout)) s"
+        case .cannotFindHost, .dnsLookupFailed: return "Host not found"
+        case .cannotConnectToHost: return "Connection refused"
+        case .networkConnectionLost: return "Connection lost"
+        case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+             .serverCertificateHasUnknownRoot:
+            return "Certificate rejected"
+        case .secureConnectionFailed, .clientCertificateRejected, .clientCertificateRequired: return "TLS failed"
+        case .httpTooManyRedirects, .redirectToNonExistentLocation: return "Too many redirects"
+        case .badURL, .unsupportedURL: return "Invalid URL"
+        case .badServerResponse, .cannotParseResponse, .zeroByteResource: return "Bad response"
+        case .notConnectedToInternet: return "Vigie is offline"
+        default: return "Request failed (\(error.code.rawValue))"
+        }
     }
 }
 
