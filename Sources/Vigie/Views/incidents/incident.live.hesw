@@ -1,0 +1,66 @@
+<main class="container narrow war-room">
+    <div class="page-header">
+        <div>
+            <p class="crumbs"><a href="/monitors">Monitors</a> / <a href={"/monitors/\(monitor.id)"}>{monitor.name}</a></p>
+            <h1>{monitor.name} incident</h1>
+            <p>{summary}</p>
+        </div>
+        <span class={stateClass}><span class="dot"></span>{stateName}</span>
+    </div>
+
+    <section id="presence" class="card presence" esw-hook="Presence" esw-ignore data-topic={"incident:\(incident.id)"}>
+        <span class="presence-status muted">Here now</span>
+        <ul class="avatars"></ul>
+    </section>
+
+    <div class="alert closed-note" role="status" :if={incident.isClosed}>
+        <p><strong>{closedNote}</strong> Cause: {cause}</p>
+    </div>
+
+    <section class="card room-controls" :if={canAct}>
+        <p>{assigneeText}</p>
+        <div class="header-actions">
+            <button class="btn" :if={!isMine} type="button" esw-click="take">{takeLabel}</button>
+            <a class={closeButtonClass} href={closePath} esw-patch>{closeLabel}</a>
+        </div>
+    </section>
+    <p class="muted" :if={!canAct && !incident.isClosed}>{assigneeText} Only responders act in the war room; you follow it here.</p>
+
+    <p class="flash error" role="alert" :if={problem != nil}>{problem ?? ""}</p>
+
+    <section class="card flush">
+        <ol class="feed">
+            <li :for={entry in entries} :key={entry.id} class={entryClass(entry)}>
+                <time class="mono" datetime={timestamp(entry)}>{time(entry)}</time>
+                <div class="entry-body">
+                    <p class="entry-author">
+                        <strong>{entry.authorEmail}</strong>
+                        <span :if={entry.authorRole != nil} class={roleClass(entry)}>{roleName(entry)}</span>
+                        <span class="tag" :if={entry.authorExternal}>External</span>
+                    </p>
+                    <p class="entry-text">{text(entry)}</p>
+                </div>
+            </li>
+        </ol>
+    </section>
+
+    <form :if={canAct} class="card form-stack note-form" method="post" esw-submit="note">
+        <div class="field"><.textarea field={noteForm["body"]} label="Add a note" hint="Up to 2,000 characters. A note can't be edited or deleted." rows={3} maxLength={2000} /></div>
+        <div class="modal-actions">
+            <button class="btn primary" type="submit">Post note</button>
+        </div>
+    </form>
+
+    <.modal :if={closeForm != nil} id="incident-modal" title={closeTitle} close={roomPath}>
+        <form class="form-stack" method="post" esw-submit="close">
+            <p class="form-error" role="alert" :for={message in closeRefusals} :key={message}>{message}</p>
+            <p class="muted" :if={!incident.isRecovered}>{monitor.name} is still down. Close it only if it won't come back, such as a site shut down for good: the feed will say it closed without recovery.</p>
+            <p class="muted" :if={incident.isRecovered}>The room becomes read-only, and the cause stays in its feed.</p>
+            <div class="field"><.textarea field={closeValues["cause"]} label="Cause" hint="Kept in the feed." rows={3} maxLength={2000} /></div>
+            <div class="modal-actions">
+                <a class="btn" href={roomPath} esw-patch>Cancel</a>
+                <button class={closeButtonClass} type="submit">{closeLabel}</button>
+            </div>
+        </form>
+    </.modal>
+</main>

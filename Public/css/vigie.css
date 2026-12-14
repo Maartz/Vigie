@@ -301,3 +301,26 @@ details.archived > summary h2::before { content: "▸"; display: inline-block; w
 details.archived[open] > summary h2::before { transform: rotate(90deg); }
 .alert.archived { border-color: var(--line-strong); background: var(--surface-2); }
 .alert.archived strong { color: var(--text); }
+
+/* War room */
+.war-room .page-header .pill { align-self: flex-start; }
+.presence { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 16px; }
+.presence .avatars { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.avatar { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px; border-radius: 999px; background: var(--surface-2); font-size: 13px; color: var(--text-2); }
+.avatar .initials { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--line-strong); color: var(--text); font-weight: 600; font-size: 12px; }
+.avatar.responder .initials { background: var(--up-soft); color: var(--up-text); }
+.avatar.admin .initials { background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--accent); }
+.room-controls { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.alert.closed-note { border-color: var(--line-strong); background: var(--surface-2); }
+.alert.closed-note strong { color: var(--text); }
+.feed { margin: 0; padding: 0; list-style: none; }
+.feed .entry { display: grid; grid-template-columns: 150px 1fr; gap: 16px; padding: 14px 20px; border-top: 1px solid var(--line); }
+.feed .entry:first-child { border-top: none; }
+.feed time { color: var(--muted); font-size: 13px; padding-top: 2px; }
+.entry-author { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 4px; font-size: 14px; }
+.entry-text { margin: 0; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.entry.vigie .entry-author strong { color: var(--muted); font-weight: 500; }
+.entry.note .entry-text { color: var(--text); }
+.entry.action .entry-text { color: var(--text); font-weight: 500; }
+.incidents .tag.open { background: var(--down-soft); color: var(--down-text); }
+@media (max-width: 640px) { .feed .entry { grid-template-columns: 1fr; gap: 4px; } }

@@ -36,7 +36,8 @@
         <p class="muted" :if={incidents.isEmpty}>No outage since you started watching.</p>
         <ul class="incidents" :if={!incidents.isEmpty}>
             <li :for={incident in incidents} :key={incident.id}>
-                <span>{started(incident)}</span>
+                <a href={roomPath(incident)}>{started(incident)}</a>
+                <span class={closureClass(incident)}>{closure(incident)}</span>
                 <span class={incident.endedAt == nil ? "mono ongoing" : "mono"}>{lasted(incident)}</span>
             </li>
         </ul>

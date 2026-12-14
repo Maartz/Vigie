@@ -96,7 +96,8 @@ struct MonitorPeek: ESWComponent {
                 <p class="muted" :if={incidents.isEmpty}>No outage since you started watching.</p>
                 <ul class="incidents" :if={!incidents.isEmpty}>
                     <li :for={incident in incidents} :key={incident.id}>
-                        <span>{page.started(incident)}</span>
+                        <a href={page.roomPath(incident)}>{page.started(incident)}</a>
+                        <span class={page.closureClass(incident)}>{page.closure(incident)}</span>
                         <span class={incident.endedAt == nil ? "mono ongoing" : "mono"}>{page.lasted(incident)}</span>
                     </li>
                 </ul>

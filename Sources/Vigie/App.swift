@@ -25,6 +25,22 @@ struct Vigie: RoostApp {
         vigiePubSub
     }
 
+    /// Who has an incident's room open (`IncidentChannel`).
+    var channels: ChannelRouter {
+        ChannelRouter {
+            on("incident:*", IncidentChannel.self)
+        }
+    }
+
+    /// The socket of a logged-in browser: its user, and the repository its channels read.
+    /// A channel has no connection to ask for one (FRICTIONS #61).
+    func authenticateSocket(_ conn: Connection) async throws -> SocketAssigns {
+        guard let user = conn.currentUser(User.self) else {
+            throw ChannelError.unauthorized("Log in first")
+        }
+        return ["userID": user.id.uuidString, "repo": conn.repo()]
+    }
+
     var migrations: MigrationRegistry? {
         MigrationRegistry {
             SQLMigrations(bundle: .module, directory: "SQL")
@@ -70,6 +86,7 @@ struct Vigie: RoostApp {
             resources("/monitors", MonitorController.self)
             live("/monitors", MonitorsLive(), title: "Monitors")
             live("/monitors/:id", MonitorLive(), title: "Monitor")
+            live("/incidents/:id", IncidentLive(), title: "Incident")
             live("/audit", AuditLive(), title: "Audit Log")
             live("/organization", OrganizationLive(), title: "Organization")
             POST("/organizations") { conn in

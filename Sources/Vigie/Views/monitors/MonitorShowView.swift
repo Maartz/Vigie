@@ -102,6 +102,20 @@ struct MonitorShowView {
         incident.endedAt.map { incident.startedAt.elapsed(until: $0) } ?? "Ongoing"
     }
 
+    /// The incident's war room.
+    func roomPath(_ incident: Incident) -> String {
+        "/incidents/\(incident.id)"
+    }
+
+    /// Closed, or still waiting for a responder to give its cause.
+    func closure(_ incident: Incident) -> String {
+        incident.isClosed ? "Closed" : "Open"
+    }
+
+    func closureClass(_ incident: Incident) -> String {
+        incident.isClosed ? "tag" : "tag open"
+    }
+
     static func load(_ id: UUID, _ monitors: MonitorsContext) async throws -> MonitorShowView {
         let monitor = try await monitors.get(id)
         let since = Date.now.addingTimeInterval(-24 * 3600)
