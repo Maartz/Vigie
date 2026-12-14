@@ -8,10 +8,14 @@ struct IncidentView {
     let assignee: String?
     let closer: String?
     let escalatesAt: Date?
+    let lastStage: StatusUpdate.Stage?
+    let subscribers: Int
     /// The reader.
     let me: Member
     var closeForm: FormValues? = nil
     var noteForm = FormValues([:])
+    /// The public update's form; nil shows it with the stage that likely comes next.
+    var publicForm: FormValues? = nil
     var problem: String? = nil
 
     init(room: IncidentRoom, me: Member) {
@@ -21,6 +25,8 @@ struct IncidentView {
         assignee = room.assignee
         closer = room.closer
         escalatesAt = room.escalatesAt
+        lastStage = room.lastStage
+        subscribers = room.subscribers
         self.me = me
     }
 
@@ -126,7 +132,33 @@ struct IncidentView {
 
     func entryClass(_ entry: IncidentEntry) -> String {
         if entry.kind == .escalated { return "entry vigie escalated" }
+        if entry.kind == .published { return "entry action published" }
         return entry.byVigie ? "entry vigie" : entry.kind == .note ? "entry note" : "entry action"
+    }
+
+    static let stageOptions = StatusUpdate.Stage.allCases.map { (value: $0.rawValue, label: $0.name) }
+
+    /// Resolved once the monitor answers again, or the stage of the last update.
+    var defaultStage: StatusUpdate.Stage {
+        incident.isRecovered ? .resolved : lastStage ?? .investigating
+    }
+
+    var publicValues: FormValues {
+        publicForm ?? FormValues(["stage": defaultStage.rawValue])
+    }
+
+    var statusPath: String {
+        "/status/\(monitor.organizationId)"
+    }
+
+    /// Who reads a public update.
+    var publicReach: String {
+        let mail = switch subscribers {
+        case 0: "nobody subscribed to it yet"
+        case 1: "1 subscriber gets it by email"
+        default: "\(subscribers) subscribers get it by email"
+        }
+        return "Anyone can read it on your status page, and \(mail)."
     }
 
     func text(_ entry: IncidentEntry) -> String {

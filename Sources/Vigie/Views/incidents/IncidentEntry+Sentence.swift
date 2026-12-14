@@ -22,6 +22,8 @@ extension IncidentEntry {
             "Closed the incident without recovery. Cause: \(body ?? "")"
         case .escalated:
             body ?? "Nobody took the incident in time. Vigie alerted the admins."
+        case .published:
+            "Published on the status page: \(body ?? "")"
         }
     }
 }

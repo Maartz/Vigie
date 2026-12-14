@@ -1,8 +1,9 @@
 import Roost
 
 /// An incident's war room. Every member of the incident's organization follows its feed
-/// live; responders take the incident, write notes, and close it with its cause in the
-/// modal `?close` opens. Who has the room open shows through `IncidentChannel`.
+/// live; responders take the incident, write internal notes, publish updates for the
+/// status page and its subscribers, and close it with its cause in the modal `?close`
+/// opens. Who has the room open shows through `IncidentChannel`.
 struct IncidentLive: LivePage {
     typealias Info = IncidentEvent
 
@@ -13,6 +14,8 @@ struct IncidentLive: LivePage {
         var page: IncidentView?
         var closeForm: FormValues?
         var noteForm = FormValues([:])
+        /// nil until the reader fills it in: the view picks the likely stage.
+        var publicForm: FormValues?
         /// Why the last action failed, outside a form, such as taking it twice.
         var problem: String?
     }
@@ -58,6 +61,15 @@ struct IncidentLive: LivePage {
             case "note":
                 try await incidents.note(state.incidentId, values["body"] ?? "")
                 next.noteForm = FormValues([:])
+            case "publish":
+                guard let stage = values["stage"].flatMap(StatusUpdate.Stage.init(rawValue:)) else { throw LiveError.invalidEvent }
+                let update = try await incidents.publish(state.incidentId, stage: stage, message: values["message"] ?? "")
+                next.publicForm = nil
+                do {
+                    try await StatusPage.notify(update, repo: conn.repo(), mailer: conn.mailer, jobs: conn[JobQueueKey.self])
+                } catch {
+                    next.problem = "Published, but some subscribers' emails didn't go out."
+                }
             case "close":
                 guard state.closeForm != nil else { throw LiveError.invalidEvent }
                 try await incidents.close(state.incidentId, cause: values["cause"] ?? "")
@@ -72,6 +84,7 @@ struct IncidentLive: LivePage {
         } catch let errors as ValidationErrors {
             switch event.name {
             case "note": next.noteForm = FormValues(values, errors: errors)
+            case "publish": next.publicForm = FormValues(values, errors: errors)
             case "close": next.closeForm = FormValues(values, errors: errors)
             default: next.problem = (errors.fieldErrors.values.flatMap { $0 } + errors.modelErrors).joined(separator: ". ")
             }
@@ -102,6 +115,7 @@ struct IncidentLive: LivePage {
         guard var page = state.page else { return AccessRemovedView().render() }
         page.closeForm = state.closeForm
         page.noteForm = state.noteForm
+        page.publicForm = state.publicForm
         page.problem = state.problem
         return page.render()
     }

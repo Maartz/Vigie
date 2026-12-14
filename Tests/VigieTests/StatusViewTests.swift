@@ -23,8 +23,12 @@ struct StatusViewTests {
         return MonitorHistory(monitor: monitor, checks: history)
     }
 
+    private func view(_ monitors: [MonitorHistory]) -> StatusLiveView {
+        StatusLiveView(page: StatusPage(organization: Organization(), monitors: monitors, ongoing: [], past: []))
+    }
+
     @Test func everythingUp() {
-        let view = StatusLiveView(monitors: [
+        let view = view([
             site("Blog", latency: 86, checks: [("up", 2), ("up", 1)]),
             site("API", latency: 120, checks: [("up", 1)]),
         ])
@@ -35,7 +39,7 @@ struct StatusViewTests {
     }
 
     @Test func oneDownNamesItAndSaysForHowLong() {
-        let view = StatusLiveView(monitors: [
+        let view = view([
             site("Blog", latency: 86, checks: [("up", 1)]),
             // Up, then down for the last 12 minutes.
             site("API", checks: [("up", 14), ("down", 12.2), ("down", 6), ("down", 1)]),
@@ -48,7 +52,7 @@ struct StatusViewTests {
     }
 
     @Test func everythingDown() {
-        let view = StatusLiveView(monitors: [
+        let view = view([
             site("Blog", checks: [("down", 1)]),
             site("API", checks: [("down", 1)]),
         ])
@@ -58,7 +62,7 @@ struct StatusViewTests {
     }
 
     @Test func nothingWatched() {
-        let view = StatusLiveView(monitors: [])
+        let view = view([])
         #expect(view.kicker == "No monitors yet")
         #expect(view.headline == "Nothing is watched here yet.")
     }

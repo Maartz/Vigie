@@ -28,9 +28,9 @@ struct LayoutView {
         conn.request.path?.hasPrefix(prefix) == true ? "page" : "false"
     }
 
-    /// The public status page and the post-mortems read as paper.
+    /// The public status page, its subscriptions and the post-mortems read as paper.
     var theme: String {
         let path = conn.request.path ?? ""
-        return path.hasPrefix("/status/") || path.hasSuffix("/postmortem") ? "light" : ""
+        return path.hasPrefix("/status/") || path.hasPrefix("/subscriptions/") || path.hasSuffix("/postmortem") ? "light" : ""
     }
 }

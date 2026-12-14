@@ -15,6 +15,9 @@ struct IncidentEntry {
         case closedUnrecovered = "closed_unrecovered"
         /// Nobody took it in time: Vigie alerted the admins.
         case escalated
+        /// A responder told the outside, on the status page: the body is the stage's name
+        /// and the message.
+        case published
     }
 
     @ID var id: Int

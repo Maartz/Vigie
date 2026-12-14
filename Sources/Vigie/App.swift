@@ -45,7 +45,7 @@ struct Vigie: RoostApp {
     var migrations: MigrationRegistry? { .discovered }
 
     var jobs: (any RoostJobQueue)? {
-        JobQueue.postgres(CheckMonitorJob.self, SendWebhookJob.self, CheckCertificateJob.self, EscalateIncidentJob.self)
+        JobQueue.postgres(CheckMonitorJob.self, SendWebhookJob.self, CheckCertificateJob.self, EscalateIncidentJob.self, SendStatusMailJob.self)
     }
 
     var scheduledJobs: [ScheduledJobEntry] {

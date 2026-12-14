@@ -48,12 +48,31 @@
         </ol>
     </section>
 
-    <form :if={canAct} class="card form-stack note-form" method="post" esw-submit="note">
-        <div class="field"><.textarea field={noteForm["body"]} label="Add a note" hint="Up to 2,000 characters. A note can't be edited or deleted." rows={3} maxLength={2000} /></div>
-        <div class="modal-actions">
-            <button class="btn primary" type="submit">Post note</button>
-        </div>
-    </form>
+    <div class="comms" :if={canAct}>
+        <form class="card form-stack note-form" method="post" esw-submit="note">
+            <div class="comms-head">
+                <h2>Internal note</h2>
+                <span class="tag">Your organization only</span>
+            </div>
+            <div class="field"><.textarea field={noteForm["body"]} label="Note" hint="Up to 2,000 characters. A note can't be edited or deleted." rows={3} maxLength={2000} /></div>
+            <div class="modal-actions">
+                <button class="btn" type="submit">Post note</button>
+            </div>
+        </form>
+
+        <form class="card form-stack public-form" method="post" esw-submit="publish">
+            <div class="comms-head">
+                <h2>Public update</h2>
+                <a class="tag public" href={statusPath} target="_blank" rel="noopener">Status page</a>
+            </div>
+            <p class="muted">{publicReach}</p>
+            <div class="field"><.select field={publicValues["stage"]} label="Stage" options={IncidentView.stageOptions} /></div>
+            <div class="field"><.textarea field={publicValues["message"]} label="Message" hint="Written for your customers: no internal names or details." rows={3} maxLength={1000} /></div>
+            <div class="modal-actions">
+                <button class="btn primary" type="submit">Publish</button>
+            </div>
+        </form>
+    </div>
 
     <.modal :if={closeForm != nil} id="incident-modal" title={closeTitle} close={roomPath}>
         <form class="form-stack" method="post" esw-submit="close">

@@ -2,7 +2,45 @@ import Roost
 
 @ESWTemplate("status.live.hesw")
 struct StatusLiveView {
-    let monitors: [MonitorHistory]
+    let page: StatusPage
+    var form = FormValues([:])
+    var notice: String? = nil
+
+    var monitors: [MonitorHistory] {
+        page.monitors
+    }
+
+    var brand: String {
+        "\(page.organization.name) status"
+    }
+
+    var ongoing: [StatusPage.PublicIncident] {
+        page.ongoing
+    }
+
+    var past: [StatusPage.PublicIncident] {
+        page.past
+    }
+
+    func incidentTitle(_ item: StatusPage.PublicIncident) -> String {
+        "\(item.monitor.name) incident"
+    }
+
+    /// "Started 2026-12-14 09:33 UTC", or when it was resolved.
+    func incidentTime(_ item: StatusPage.PublicIncident) -> String {
+        if let resolved = item.resolvedAt {
+            return "Resolved \(UTC.minute(resolved)) UTC, after \(item.incident.startedAt.elapsed(until: resolved))"
+        }
+        return "Started \(UTC.minute(item.incident.startedAt)) UTC"
+    }
+
+    func stageClass(_ item: StatusPage.PublicIncident) -> String {
+        "stage \(item.stage.rawValue)"
+    }
+
+    func when(_ update: StatusUpdate) -> String {
+        UTC.minute(update.createdAt) + " UTC"
+    }
 
     var down: [MonitorHistory] {
         monitors.filter { $0.monitor.lastStatus == "down" }

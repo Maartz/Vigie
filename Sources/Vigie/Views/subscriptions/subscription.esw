@@ -1,0 +1,43 @@
+<main class="auth">
+    <span class="brand">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="14" cy="14" r="3"/><path d="M8 14a6 6 0 0 1 6-6"/><path d="M3 14A11 11 0 0 1 14 3"/><path d="M20 14a6 6 0 0 1-6 6"/><path d="M25 14a11 11 0 0 1-11 11"/></svg>
+        Status updates
+    </span>
+    <section class="card">
+        <% if isGone { %>
+        <div>
+            <h1>This link no longer works</h1>
+            <p class="muted">The subscription it managed has ended. Subscribe again from the status page you want to follow.</p>
+        </div>
+        <% } %>
+        <% if isPending { %>
+        <div>
+            <p class="eyebrow">Almost there</p>
+            <h1>Get <%= name %>'s status updates</h1>
+            <p class="muted">An email to <strong><%= email %></strong> each time <%= name %> posts about an incident. Every email has a link to stop.</p>
+        </div>
+        <.form action={"/subscriptions/\(token)"} method="post" class="form-stack">
+            <.button primary>Confirm my subscription</.button>
+        </.form>
+        <% } %>
+        <% if isConfirmed { %>
+        <div>
+            <p class="eyebrow">Subscribed</p>
+            <h1><%= name %>'s status updates</h1>
+            <p class="muted"><strong><%= email %></strong> gets an email each time <%= name %> posts about an incident.</p>
+        </div>
+        <.form action={"/subscriptions/\(token)"} method="delete" class="form-stack">
+            <.button>Unsubscribe</.button>
+        </.form>
+        <p class="muted small center"><a href="<%= statusPath %>">Open the status page</a></p>
+        <% } %>
+        <% if hasLeft { %>
+        <div>
+            <p class="eyebrow">Unsubscribed</p>
+            <h1>No more emails from <%= name %>'s status</h1>
+            <p class="muted">Vigie deleted your email address. You can subscribe again from the status page.</p>
+        </div>
+        <a class="btn" href="<%= statusPath %>">Open the status page</a>
+        <% } %>
+    </section>
+</main>

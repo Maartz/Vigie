@@ -227,6 +227,30 @@ input[aria-invalid="true"]:focus-visible, select[aria-invalid="true"]:focus-visi
 .status-row header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .status-row h2 { font: 600 16px var(--sans); letter-spacing: 0; }
 .footer { display: flex; justify-content: center; gap: 6px; color: var(--muted); font-size: 14px; }
+/* Incidents a responder published, and the subscribe form */
+.status-incidents, .status-past { display: flex; flex-direction: column; gap: 14px; }
+.status-past > h2, .status-subscribe h2 { font: 600 18px var(--sans); letter-spacing: 0; }
+.status-incident { padding: 20px 24px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
+.status-incidents .status-incident { border-color: #F6C6A3; }
+.status-incident header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.status-incident h2, .status-incident h3 { font: 600 16px var(--sans); letter-spacing: 0; }
+.stage { padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--down-soft); color: var(--down-text); }
+.stage.monitoring { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.stage.resolved { background: var(--up-soft); color: var(--up-text, var(--up)); }
+.status-updates { margin: 0; padding: 0 0 0 16px; list-style: none; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 14px; }
+.status-updates li { display: flex; flex-direction: column; gap: 4px; }
+.status-updates li p { white-space: pre-line; overflow-wrap: anywhere; }
+.update-head { display: flex; gap: 10px; align-items: baseline; font-size: 14px; }
+.update-head time { color: var(--muted); font-size: 12px; }
+.status-subscribe { padding: 24px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
+.subscribe-form { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.subscribe-form .field { flex: 1 1 260px; }
+/* The war room: what stays inside, and what goes out */
+.comms { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.comms-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.comms-head h2 { margin: 0; font-size: 16px; }
+.tag.public { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); text-decoration: none; }
+.public-form { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
 
 /* Auth pages */
 .auth { max-width: 420px; margin: 80px auto; padding: 0 24px; display: flex; flex-direction: column; gap: 24px; }

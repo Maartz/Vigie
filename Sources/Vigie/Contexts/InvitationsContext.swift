@@ -176,7 +176,7 @@ struct InvitationsContext: Sendable {
         await OrganizationEvent.broadcast(organizationId)
     }
 
-    private static func looksLikeEmail(_ email: String) -> Bool {
+    static func looksLikeEmail(_ email: String) -> Bool {
         let parts = email.split(separator: "@", omittingEmptySubsequences: false)
         return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") && !email.contains(where: \.isWhitespace)
     }

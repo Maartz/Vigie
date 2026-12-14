@@ -40,9 +40,12 @@ struct IncidentsContext: Sendable {
         let assignee = try await email(of: incident.assigneeId)
         let closer = incident.isClosed ? try await email(of: incident.closedBy) ?? "Vigie" : nil
         let organization = try await repo.get(Organization.self, id: monitor.organizationId)
+        let lastUpdate = try await repo.query(StatusUpdate.self).where { $0.incidentId == id }.orderBy(\.createdAt, .desc).first()
         return try await IncidentRoom(
             incident: incident, monitor: monitor, entries: IncidentLog.entries(of: id, in: repo),
-            assignee: assignee, closer: closer, escalationMinutes: organization?.escalationMinutes
+            assignee: assignee, closer: closer, escalationMinutes: organization?.escalationMinutes,
+            lastStage: lastUpdate?.stage,
+            subscribers: StatusPage.subscriberCount(of: monitor.organizationId, repo: repo)
         )
     }
 
@@ -70,6 +73,29 @@ struct IncidentsContext: Sendable {
         }
     }
 
+    /// Tells the outside where the incident stands: the status page shows the update, and
+    /// the organization's confirmed subscribers get it by email once it commits. The feed
+    /// records it too. Returns the update, for `StatusPage.notify`.
+    @discardableResult
+    func publish(_ id: UUID, stage: StatusUpdate.Stage, message: String) async throws -> StatusUpdate {
+        let message = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty else { throw Self.problem("message", "Write the update first") }
+        guard message.count <= StatusUpdate.messageLimit else {
+            throw Self.problem("message", "Keep the update under 1,000 characters")
+        }
+        let member = member
+        return try await write(id) { incident, tx in
+            var update = StatusUpdate()
+            update.incidentId = incident.id
+            update.stage = stage
+            update.message = message
+            update.authorId = member.user.id
+            let published = try await tx.insert(update)
+            try await IncidentLog.write(.published, body: "\(stage.name). \(message)", incident: incident.id, by: member, in: tx)
+            return published
+        }
+    }
+
     /// Closes the incident with its cause. Before the monitor recovers, the feed says it
     /// closed without recovery, as for a site shut down for good.
     func close(_ id: UUID, cause: String) async throws {
@@ -91,12 +117,13 @@ struct IncidentsContext: Sendable {
     /// Changes an open incident of the member's organization. The incident's row stays
     /// locked until the transaction ends, so two responders who take it at once each see
     /// the other's take.
-    private func write(_ id: UUID, _ change: @escaping @Sendable (Incident, any Repo) async throws -> Void) async throws {
+    @discardableResult
+    private func write<T: Sendable>(_ id: UUID, _ change: @escaping @Sendable (Incident, any Repo) async throws -> T) async throws -> T {
         guard member.can(.actOnIncident) else {
             throw NexusHTTPError(.forbidden, message: "Only responders act on an incident")
         }
         let organizationId = member.organizationId
-        let monitor = try await repo.atomically { tx in
+        let (monitor, result) = try await repo.atomically { tx in
             guard let incident = try await tx.query(Incident.self).where({ $0.id == id }).lock(.update).first(),
                   let monitor = try await tx.get(Monitor.self, id: incident.monitorId),
                   monitor.organizationId == organizationId
@@ -104,12 +131,12 @@ struct IncidentsContext: Sendable {
                 throw NexusHTTPError(.notFound, message: "No incident here")
             }
             guard !incident.isClosed else { throw Self.refusal("This incident is closed") }
-            try await change(incident, tx)
-            return monitor
+            return (monitor, try await change(incident, tx))
         }
         await IncidentEvent.broadcast(id)
-        // The monitor's pages list its incidents and their state.
+        // The monitor's pages, the status page among them, list its incidents and their state.
         await MonitorEvent.broadcast(for: monitor)
+        return result
     }
 
     private func email(of user: UUID?) async throws -> String? {
@@ -141,6 +168,10 @@ struct IncidentRoom: Sendable {
     let closer: String?
     /// The organization's escalation delay; nil when it doesn't escalate.
     var escalationMinutes: Int? = nil
+    /// The stage of the last public update; nil before the first.
+    var lastStage: StatusUpdate.Stage? = nil
+    /// Who gets the public updates by email.
+    var subscribers = 0
 
     /// When Vigie alerts the admins if nobody takes the incident first, or nil: a responder
     /// has it, it recovered or closed, it escalated already, or nothing escalates.
