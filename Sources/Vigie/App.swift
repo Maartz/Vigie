@@ -41,22 +41,8 @@ struct Vigie: RoostApp {
         return ["userID": user.id.uuidString, "repo": conn.repo()]
     }
 
-    var migrations: MigrationRegistry? {
-        MigrationRegistry {
-            SQLMigrations(bundle: .module, directory: "SQL")
-            CreateIncidents()
-            AddWebhookUrlToMonitors()
-            AddHeartbeatToMonitors()
-            CreateMonitorAlerts()
-            CreateMonitorCertificates()
-            CreateOrganizations()
-            CreateAuditEvents()
-            CreateInvitations()
-            ArchiveMonitors()
-            CreateIncidentEntries()
-            // roost:migrations
-        }
-    }
+    // The RoostMigrations plugin lists Migrations/: SQL first, then the Swift ones by ID.
+    var migrations: MigrationRegistry? { .discovered }
 
     var jobs: (any RoostJobQueue)? {
         JobQueue.postgres(CheckMonitorJob.self, SendWebhookJob.self, CheckCertificateJob.self)
