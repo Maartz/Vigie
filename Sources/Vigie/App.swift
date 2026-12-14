@@ -68,69 +68,10 @@ struct Vigie: RoostApp {
         ]
     }
 
+    /// The boundaries only: each area's routes are in Routes/.
     @RouteBuilder var routes: [Route] {
         scope("/auth") { authRoutes() }
-        scope("/", through: [requireAuth()]) {
-            resources("/monitors", MonitorController.self)
-            live("/monitors", MonitorsLive(), title: "Monitors")
-            live("/monitors/:id", MonitorLive(), title: "Monitor")
-            live("/incidents/:id", IncidentLive(), title: "Incident")
-            GET("/incidents/:id/postmortem", IncidentController.self, .postmortem)
-            GET("/incidents/:id/postmortem.md", IncidentController.self, .markdown)
-            live("/audit", AuditLive(), title: "Audit Log")
-            GET("/audit/export.csv", AuditController.self, .export)
-            GET("/reports", ReportController.self, .index)
-            GET("/reports/:month", ReportController.self, .show)
-            live("/organization", OrganizationLive(), title: "Organization")
-            POST("/organizations") { conn in
-                guard let user = conn.currentUser(User.self) else {
-                    throw NexusHTTPError(.unauthorized, message: "Sign in first")
-                }
-                do {
-                    let (organization, _) = try await OrganizationsContext(repo: conn.repo())
-                        .create(name: conn.bodyParams["name"] ?? "", admin: user)
-                    return conn.putSessionValue(OrganizationsContext.sessionKey, organization.id.uuidString)
-                        .putFlash(.info, "You're now working in \(organization.name)")
-                        .redirect(to: "/monitors")
-                } catch let errors as ValidationErrors {
-                    let message = errors.fieldErrors.values.flatMap { $0 }.joined(separator: ". ")
-                    return conn.putFlash(.error, message).redirect(to: "/organization?new")
-                }
-            }
-            POST("/invitations/:token", InvitationController.self, .accept)
-            POST("/organizations/:id/current") { conn in
-                guard let id = conn.params["id"].flatMap(UUID.init(uuidString:)),
-                      try await Member.of(conn, in: id) != nil
-                else {
-                    throw NexusHTTPError(.notFound, message: "No organization here")
-                }
-
-                return conn.putSessionValue(OrganizationsContext.sessionKey, id.uuidString).redirect(to: "/monitors")
-            }
-        }
-        // Anyone with the link reads the invitation; joining needs to be logged in.
-        GET("/invitations/:token", InvitationController.self, .show)
-        live("/status/:id", StatusLive(), title: "Status")
-        GET("/", PageController.self, .home)
-        // For the host's health check: answers only when the database does.
-        GET("/health") { conn in
-            try await conn.repo().executeRawSQL("SELECT 1")
-            return conn.text("ok")
-        }
-        GET("/ping/:token") { conn in
-            let token = conn.params["token"] ?? ""
-            guard try await UptimeContext(conn).ping(token: token) != nil else { throw NexusHTTPError(.notFound, message: "No heartbeat here") }
-            return conn.text("ok")
-        }
-        GET("/badge/:id") { conn in
-            guard let id = conn.params["id"].flatMap(UUID.init(uuidString:)) else {
-                throw NexusHTTPError(.notFound, message: "No badge here")
-            }
-
-            let history = try await UptimeContext(conn).badgeHistory(of: id, since: .now.addingTimeInterval(-86400))
-            return conn
-                .data(Data(BadgeView(history: history).render().utf8), contentType: "image/svg+xml")
-                .putRespHeader(.cacheControl, "public, max-age=60")
-        }
+        scope("/", through: [requireAuth()]) { appRoutes() }
+        publicRoutes()
     }
 }
