@@ -47,6 +47,47 @@ struct OrganizationsContext {
         return renamed
     }
 
+    /// Sets how long an incident nobody takes waits before Vigie alerts the admins, or
+    /// turns escalation off with nil; admins only. Incidents already waiting follow the new
+    /// delay: `jobs` gets theirs.
+    @discardableResult
+    func setEscalation(
+        _ organizationId: UUID, to minutes: Int?, by member: Member, jobs: (any RoostJobQueue)?
+    ) async throws -> Organization {
+        guard member.organizationId == organizationId, member.can(.manageMembers) else {
+            throw NexusHTTPError(.forbidden, message: "Your role doesn't allow this")
+        }
+        if let minutes, !Organization.escalationChoices.contains(minutes) {
+            var errors = ValidationErrors()
+            errors.add(field: "minutes", "Choose one of the delays")
+            throw errors
+        }
+        let (organization, changed) = try await repo.atomically { tx in
+            guard let before = try await tx.query(Organization.self).where({ $0.id == organizationId }).lock(.update).first() else {
+                throw NexusHTTPError(.notFound, message: "No organization here")
+            }
+            guard before.escalationMinutes != minutes else { return (before, false) }
+            let after = try await tx.update(Organization.self, id: organizationId, Changes<Organization>().setting(\.escalationMinutes, to: minutes))
+            try await AuditLog.record(
+                "organization.escalation_changed", by: member.user, organization: organizationId,
+                subject: ("organization", organizationId.uuidString),
+                details: ["escalation": "\(Self.escalationName(before.escalationMinutes)) → \(Self.escalationName(minutes))"], in: tx
+            )
+            return (after, true)
+        }
+        guard changed else { return organization }
+        await OrganizationEvent.broadcast(organizationId)
+        if let jobs {
+            try await Escalation.rearm(organization, jobs: jobs, repo: repo)
+        }
+        return organization
+    }
+
+    /// "15 min", or "Off".
+    static func escalationName(_ minutes: Int?) -> String {
+        minutes.map { "\($0) min" } ?? "Off"
+    }
+
     /// What's wrong with an organization's name, trimmed, or nil.
     static func nameProblem(_ name: String) -> String? {
         if name.isEmpty { return "Enter your organization's name" }

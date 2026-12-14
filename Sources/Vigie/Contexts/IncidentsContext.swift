@@ -39,9 +39,10 @@ struct IncidentsContext: Sendable {
         }
         let assignee = try await email(of: incident.assigneeId)
         let closer = incident.isClosed ? try await email(of: incident.closedBy) ?? "Vigie" : nil
+        let organization = try await repo.get(Organization.self, id: monitor.organizationId)
         return try await IncidentRoom(
             incident: incident, monitor: monitor, entries: IncidentLog.entries(of: id, in: repo),
-            assignee: assignee, closer: closer
+            assignee: assignee, closer: closer, escalationMinutes: organization?.escalationMinutes
         )
     }
 
@@ -138,4 +139,15 @@ struct IncidentRoom: Sendable {
     let assignee: String?
     /// Who closed it: a responder, or Vigie for the incidents before the war room.
     let closer: String?
+    /// The organization's escalation delay; nil when it doesn't escalate.
+    var escalationMinutes: Int? = nil
+
+    /// When Vigie alerts the admins if nobody takes the incident first, or nil: a responder
+    /// has it, it recovered or closed, it escalated already, or nothing escalates.
+    var escalatesAt: Date? {
+        guard let minutes = escalationMinutes, incident.assigneeId == nil, !incident.isRecovered, !incident.isClosed,
+              !entries.contains(where: { $0.kind == .escalated })
+        else { return nil }
+        return incident.startedAt.addingTimeInterval(TimeInterval(minutes * 60))
+    }
 }

@@ -13,6 +13,8 @@ struct IncidentEntry {
         case note
         case closed
         case closedUnrecovered = "closed_unrecovered"
+        /// Nobody took it in time: Vigie alerted the admins.
+        case escalated
     }
 
     @ID var id: Int

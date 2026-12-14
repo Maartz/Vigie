@@ -23,13 +23,14 @@ struct UptimeContext {
 
     /// Records a check: the monitor's last status, the check, the incident, and the
     /// alerts of a status change, in one transaction; then tells open pages and sends.
+    /// An incident that opens, or whose monitor goes down again, waits for its escalation.
     func record(_ status: String, latency: Int? = nil, for monitor: Monitor) async throws {
         let id = monitor.id
         let webhooks = jobs != nil
-        let incident: UUID? = try await repo.transaction { tx in
+        let (incident, escalation): (UUID?, Duration?) = try await repo.transaction { tx in
             let current = try await tx.query(Monitor.self).where { $0.id == id }.lock(.update).firstOrFail()
             // Archived while its check ran: nothing to record.
-            guard !current.isArchived else { return nil }
+            guard !current.isArchived else { return (nil, nil) }
             _ = try await tx.update(Monitor.self, id: id, Changes<Monitor>()
                 .setting(\.lastStatus, to: status)
                 .setting(\.lastLatencyMs, to: latency)
@@ -41,8 +42,15 @@ struct UptimeContext {
             check.latencyMs = latency
             _ = try await tx.insert(check)
             let incident = try await Self.trackIncident(of: current, status: status, repo: tx)
+            // Going down returns an incident only when it opens or goes down again.
+            var escalation: Duration?
+            if status == "down", let incident,
+               let opened = try await tx.get(Incident.self, id: incident),
+               let organization = try await tx.get(Organization.self, id: current.organizationId) {
+                escalation = Escalation.delay(of: opened, in: organization)
+            }
 
-            guard let previous = current.lastStatus, previous != status else { return incident }
+            guard let previous = current.lastStatus, previous != status else { return (incident, escalation) }
             let recipients = try await OrganizationsContext(repo: tx).responderEmails(of: current.organizationId)
             let link = try incident.map { "War room: \(try Roost.url("/incidents/\($0)"))" } ?? Roost.url("/monitors")
 
@@ -52,13 +60,26 @@ struct UptimeContext {
                 body: "\(current.name) (\(current.target)) went from \(previous) to \(status).\n\n\(link)",
                 webhookText: "\(current.name) is \(status): \(current.target)"
             )
-            return incident
+            return (incident, escalation)
         }
         await MonitorEvent.broadcast(for: monitor)
         if let incident {
             await IncidentEvent.broadcast(incident)
         }
+        // Pushed once the incident is committed, for a job without delay to see it; and
+        // before sending, so that an alert that fails doesn't lose the escalation.
+        var escalationFailure: (any Error)?
+        if let incident, let escalation, let jobs {
+            do {
+                try await Escalation.schedule(incident, after: escalation, on: jobs)
+            } catch {
+                escalationFailure = error
+            }
+        }
         try await MonitorAlert.deliverPending(for: id, repo: repo, mailer: mailer, jobs: jobs)
+        if let escalationFailure {
+            throw escalationFailure
+        }
     }
 
     /// A cron job's ping: the heartbeat with this token is up. Nil when no heartbeat has it.

@@ -298,6 +298,9 @@ dialog.modal[open]::backdrop { animation: backdrop-in 160ms ease-out; }
 .section-header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 18px 16px 4px; }
 .section-header h2 { margin: 0; font-size: 17px; }
 .roles-card h2 { margin: 0 0 4px; font-size: 17px; }
+.escalation-card { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.escalation-card h2 { margin: 0 0 4px; font-size: 17px; }
+.escalation-card p { margin: 0; color: var(--muted); max-width: 64ch; }
 .roles { display: grid; gap: 12px; margin: 12px 0 0; }
 .roles div { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: baseline; }
 .roles dd { margin: 0; color: var(--text-2); }
@@ -336,6 +339,7 @@ details.archived[open] > summary h2::before { transform: rotate(90deg); }
 .entry.vigie .entry-author strong { color: var(--muted); font-weight: 500; }
 .entry.note .entry-text { color: var(--text); }
 .entry.action .entry-text { color: var(--text); font-weight: 500; }
+.entry.escalated .entry-text { color: var(--down-text); font-weight: 500; }
 .incidents .tag.open { background: var(--down-soft); color: var(--down-text); }
 @media (max-width: 640px) { .feed .entry { grid-template-columns: 1fr; gap: 4px; } }
 

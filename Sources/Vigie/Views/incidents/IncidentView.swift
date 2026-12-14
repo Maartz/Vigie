@@ -7,6 +7,7 @@ struct IncidentView {
     let entries: [IncidentEntry]
     let assignee: String?
     let closer: String?
+    let escalatesAt: Date?
     /// The reader.
     let me: Member
     var closeForm: FormValues? = nil
@@ -19,6 +20,7 @@ struct IncidentView {
         entries = room.entries
         assignee = room.assignee
         closer = room.closer
+        escalatesAt = room.escalatesAt
         self.me = me
     }
 
@@ -48,7 +50,11 @@ struct IncidentView {
 
     var assigneeText: String {
         if isMine { return "You have this incident." }
-        return assignee.map { "\($0) has this incident." } ?? "Nobody has taken this incident yet."
+        if let assignee { return "\(assignee) has this incident." }
+        guard let escalatesAt else { return "Nobody has taken this incident yet." }
+        // Overdue only until the job runs, which takes a moment.
+        let when = escalatesAt > .now ? "at \(escalatesAt.formatted(date: .omitted, time: .shortened))" : "any moment now"
+        return "Nobody has taken this incident yet. Vigie alerts the admins \(when) if nobody does."
     }
 
     var takeLabel: String {
@@ -119,7 +125,8 @@ struct IncidentView {
     }
 
     func entryClass(_ entry: IncidentEntry) -> String {
-        entry.byVigie ? "entry vigie" : entry.kind == .note ? "entry note" : "entry action"
+        if entry.kind == .escalated { return "entry vigie escalated" }
+        return entry.byVigie ? "entry vigie" : entry.kind == .note ? "entry note" : "entry action"
     }
 
     func text(_ entry: IncidentEntry) -> String {

@@ -1,0 +1,102 @@
+import Roost
+
+/// An incident nobody takes. Once its organization's delay has passed since it opened,
+/// if its monitor is still down and no responder has it, Vigie alerts the admins, once.
+///
+/// A delayed job waits out the delay: `UptimeContext` pushes one when an incident opens or
+/// its monitor goes down again, and `rearm` pushes one for each waiting incident when an
+/// admin changes the delay. The job checks everything again when it runs, so a job that
+/// comes too early or too late does nothing.
+enum Escalation {
+    enum Outcome: Equatable, Sendable {
+        case escalated
+        /// Its delay hasn't passed yet.
+        case notYet
+        /// Taken, recovered, closed, escalated already, or the organization doesn't escalate.
+        case notNeeded
+    }
+
+    /// How long until `incident` escalates, or nil if it never will: its organization
+    /// doesn't escalate, or a responder has it.
+    static func delay(of incident: Incident, in organization: Organization, now: Date = .now) -> Duration? {
+        guard let minutes = organization.escalationMinutes, incident.assigneeId == nil else { return nil }
+        let due = incident.startedAt.addingTimeInterval(TimeInterval(minutes * 60))
+        return .seconds(max(0, due.timeIntervalSince(now)))
+    }
+
+    /// Pushes the job that escalates `incident` once `delay` has passed.
+    static func schedule(_ incident: UUID, after delay: Duration, on jobs: any RoostJobQueue) async throws {
+        try await jobs.push(EscalateIncidentJob.self, parameters: .init(incidentId: incident), options: JobOptions(delay: delay))
+    }
+
+    /// After an admin changes the delay: a job for each incident of the organization that
+    /// is still waiting for a responder, on the new delay. The jobs already queued do
+    /// nothing if they come too early.
+    static func rearm(_ organization: Organization, jobs: any RoostJobQueue, repo: any Repo, now: Date = .now) async throws {
+        guard organization.escalationMinutes != nil else { return }
+        let organizationId = organization.id
+        let monitors = try await repo.query(Monitor.self).where { $0.organizationId == organizationId }.select(\.id).all()
+        guard !monitors.isEmpty else { return }
+        let waiting = try await repo.query(Incident.self)
+            .where { $0.monitorId.in(monitors) && $0.closedAt.isNull() && $0.endedAt.isNull() && $0.assigneeId.isNull() }
+            .all()
+        for incident in waiting {
+            guard let delay = delay(of: incident, in: organization, now: now) else { continue }
+            try await schedule(incident.id, after: delay, on: jobs)
+        }
+    }
+
+    /// Alerts the admins about `id` if it's due: its delay has passed, its monitor is
+    /// still down, nobody has it, and Vigie hasn't escalated it before. The feed says so in
+    /// the transaction that queues the alerts, which go out once it commits.
+    @discardableResult
+    static func escalate(
+        _ id: UUID, now: Date = .now, repo: any Repo, mailer: any MailDelivery, jobs: (any RoostJobQueue)?
+    ) async throws -> Outcome {
+        let webhooks = jobs != nil
+        let (outcome, monitor): (Outcome, UUID?) = try await repo.transaction { tx in
+            // Locked, so a responder who takes it now waits for this to end, and sees it.
+            guard let incident = try await tx.query(Incident.self).where({ $0.id == id }).lock(.update).first(),
+                  !incident.isClosed, !incident.isRecovered, incident.assigneeId == nil,
+                  let monitor = try await tx.get(Monitor.self, id: incident.monitorId),
+                  let organization = try await tx.get(Organization.self, id: monitor.organizationId),
+                  let minutes = organization.escalationMinutes
+            else { return (.notNeeded, nil) }
+            let earlier = try await tx.query(IncidentEntry.self)
+                .where { $0.incidentId == id && $0.kind == IncidentEntry.Kind.escalated }
+                .first()
+            guard earlier == nil else { return (.notNeeded, nil) }
+            guard now >= incident.startedAt.addingTimeInterval(TimeInterval(minutes * 60)) else { return (.notYet, nil) }
+
+            let organizations = OrganizationsContext(repo: tx)
+            let admins = try await organizations.adminEmails(of: organization.id)
+            let responders = try await organizations.responderEmails(of: organization.id)
+            let link = try Roost.url("/incidents/\(id)")
+            let alerted = responders.isEmpty
+                ? "\(organization.name) has no responder: nobody got the alert. Make a member a responder, or invite one."
+                : "Responders alerted: \(responders.joined(separator: ", "))."
+
+            try await IncidentLog.write(
+                .escalated, body: "Nobody took the incident within \(minutes) min. Vigie alerts the admins.", incident: id, in: tx
+            )
+            try await MonitorAlert.enqueue(
+                for: monitor, incident: id, recipients: admins, webhooks: webhooks, in: tx,
+                subject: "Nobody has taken the \(monitor.name) incident",
+                body: """
+                \(monitor.name) (\(monitor.target)) has been down since \(UTC.minute(incident.startedAt)) UTC, \
+                and nobody has taken its incident in \(minutes) min.
+
+                \(alerted)
+
+                War room: \(link)
+                """,
+                webhookText: "Nobody has taken the \(monitor.name) incident in \(minutes) min: \(link)"
+            )
+            return (.escalated, monitor.id)
+        }
+        guard let monitor else { return outcome }
+        await IncidentEvent.broadcast(id)
+        try await MonitorAlert.deliverPending(for: monitor, repo: repo, mailer: mailer, jobs: jobs)
+        return outcome
+    }
+}

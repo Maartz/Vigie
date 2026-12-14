@@ -1,9 +1,10 @@
 import Roost
 
 /// The current organization: its name and its members. Every member reads it. Admins
-/// rename it, invite people and change members in modals the URL opens: `?rename`,
-/// `?invite`, `?revoke=<invitation>`, `?role=<membership>`, `?deactivate=<membership>` and
-/// `?reactivate=<membership>`. Anyone can start a new organization from `?new`.
+/// rename it, set its escalation, invite people and change members in modals the URL
+/// opens: `?rename`, `?escalation`, `?invite`, `?revoke=<invitation>`, `?role=<membership>`,
+/// `?deactivate=<membership>` and `?reactivate=<membership>`. Anyone can start a new
+/// organization from `?new`.
 struct OrganizationLive: LivePage {
     typealias Info = OrganizationEvent
 
@@ -82,6 +83,12 @@ struct OrganizationLive: LivePage {
                 next.notice = "The invitation to \(invitation.email) no longer works."
             case ("rename", .rename?):
                 _ = try await OrganizationsContext(repo: conn.repo()).rename(state.organizationId, to: values["name"] ?? "", by: member)
+            case ("escalation", .escalation?):
+                let minutes = values["minutes"] ?? ""
+                guard minutes == "off" || Int(minutes) != nil else { throw LiveError.invalidEvent }
+                try await OrganizationsContext(repo: conn.repo()).setEscalation(
+                    state.organizationId, to: Int(minutes), by: member, jobs: conn[JobQueueKey.self]
+                )
             case let ("change_role", .role(target, _)?):
                 try await members.changeRole(
                     target.membership.id, to: Self.role(values), external: values["external"] == "true", reason: reason

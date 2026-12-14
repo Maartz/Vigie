@@ -99,10 +99,18 @@
         </table>
     </section>
 
+    <section class="card escalation-card">
+        <div>
+            <h2>Escalation</h2>
+            <p>{escalationText}</p>
+        </div>
+        <a class="btn small" :if={canManage} href="/organization?escalation" esw-patch>Change</a>
+    </section>
+
     <section class="card roles-card">
         <h2>What each role can do</h2>
         <dl class="roles">
-            <div><dt><span class="role admin">Admin</span></dt><dd>Manages members and monitors, and reads the audit log. Gets no alerts. Always internal.</dd></div>
+            <div><dt><span class="role admin">Admin</span></dt><dd>Manages members and monitors, and reads the audit log. Gets no alerts, except about an incident nobody takes. Always internal.</dd></div>
             <div><dt><span class="role responder">Responder</span></dt><dd>Gets incident and certificate alerts, manages monitors and handles incidents.</dd></div>
             <div><dt><span class="role observer">Observer</span></dt><dd>Reads monitors, incidents and the audit log, and changes nothing. Suits an outside auditor.</dd></div>
         </dl>
@@ -136,6 +144,15 @@
             <div class="modal-actions">
                 <a class="btn" href="/organization" esw-patch>Cancel</a>
                 <button class="btn primary" type="submit">Send invitation</button>
+            </div>
+        </form>
+
+        <form :if={settingEscalation} class="form-stack" method="post" esw-submit="escalation">
+            <div class="field"><.select field={form["minutes"]} label="Alert the admins after" options={OrganizationView.escalationOptions} /></div>
+            <p class="muted">Counted from the incident's opening, for an incident no responder has taken while its monitor is still down. Incidents waiting now follow the new delay.</p>
+            <div class="modal-actions">
+                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <button class="btn primary" type="submit">Save</button>
             </div>
         </form>
 

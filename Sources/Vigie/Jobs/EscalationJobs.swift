@@ -1,0 +1,17 @@
+import Roost
+
+/// Escalates an incident nobody took, pushed with its organization's delay. A retry is
+/// safe: an incident escalates once, and alerts that fail wait for `RetryMonitorAlertsJob`.
+struct EscalateIncidentJob: RoostJob {
+    struct Parameters: Codable, Sendable {
+        let incidentId: UUID
+    }
+
+    static var retryStrategy: RetryStrategy {
+        .exponentialJitter(maxAttempts: 5)
+    }
+
+    func execute(parameters: Parameters, context: JobContext) async throws {
+        try await Escalation.escalate(parameters.incidentId, repo: context.repo(), mailer: context.mailer, jobs: context.queue)
+    }
+}

@@ -9,6 +9,7 @@ enum OrganizationModal: Sendable {
     case reactivate(Member, FormValues)
     case invite(FormValues)
     case revoke(Invitation)
+    case escalation(FormValues)
 
     /// The modal of `location`, or nil when it opens none for this reader.
     init?(_ location: LiveLocation, page: OrganizationView) {
@@ -29,6 +30,8 @@ enum OrganizationModal: Sendable {
             self = .revoke(invitation)
         } else if location.query["rename"] != nil {
             self = .rename(FormValues(["name": page.organization.name]))
+        } else if location.query["escalation"] != nil {
+            self = .escalation(FormValues(["minutes": page.organization.escalationMinutes.map(String.init) ?? "off"]))
         } else if let target = member("role"), target.membership.isActive {
             self = .role(target, FormValues(["role": target.role.rawValue, "external": target.membership.external ? "true" : ""]))
         } else if let target = member("deactivate"), target.membership.isActive {
@@ -44,13 +47,14 @@ enum OrganizationModal: Sendable {
     var target: Member? {
         switch self {
         case let .role(member, _), let .deactivate(member, _), let .reactivate(member, _): member
-        case .rename, .newOrganization, .invite, .revoke: nil
+        case .rename, .newOrganization, .invite, .revoke, .escalation: nil
         }
     }
 
     var form: FormValues {
         switch self {
-        case let .rename(form), let .role(_, form), let .deactivate(_, form), let .reactivate(_, form), let .invite(form): form
+        case let .rename(form), let .role(_, form), let .deactivate(_, form), let .reactivate(_, form), let .invite(form),
+             let .escalation(form): form
         case .newOrganization, .revoke: FormValues([:])
         }
     }
@@ -61,6 +65,7 @@ enum OrganizationModal: Sendable {
         case .rename: .rename(form)
         case .newOrganization, .revoke: self
         case .invite: .invite(form)
+        case .escalation: .escalation(form)
         case let .role(member, _): .role(member, form)
         case let .deactivate(member, _): .deactivate(member, form)
         case let .reactivate(member, _): .reactivate(member, form)
@@ -130,6 +135,7 @@ struct OrganizationView {
         case let .reactivate(member, _)?: "Reactivate \(member.user.email)"
         case .invite?: "Invite a member"
         case let .revoke(invitation)?: "Revoke the invitation to \(invitation.email)?"
+        case .escalation?: "Escalation"
         case nil: ""
         }
     }
@@ -160,6 +166,21 @@ struct OrganizationView {
 
     var revoking: Bool {
         if case .revoke? = modal { true } else { false }
+    }
+
+    var settingEscalation: Bool {
+        if case .escalation? = modal { true } else { false }
+    }
+
+    static let escalationOptions = Organization.escalationChoices.map { (value: String($0), label: "\($0) minutes") }
+        + [(value: "off", label: "Never")]
+
+    /// What happens to an incident nobody takes.
+    var escalationText: String {
+        guard let minutes = organization.escalationMinutes else {
+            return "Off: Vigie never alerts the admins about an incident nobody takes."
+        }
+        return "When nobody takes an incident within \(minutes) minutes of its opening and its monitor is still down, Vigie alerts the admins by mail, once."
     }
 
     /// "Invited by ada@acme.test · expires Dec 20, 2026", or "Expired".
