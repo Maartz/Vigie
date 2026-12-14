@@ -8,11 +8,16 @@
         <.status-pill status={monitor.lastStatus} />
     </div>
 
+    <div class="alert archived" role="status" :if={monitor.isArchived}>
+        <.icon name="archive" />
+        <p><strong>{archivedNote}</strong> {archivedReason} Vigie no longer checks it.</p>
+    </div>
+
     <section class="card">
         <.monitor-facts page={self} />
     </section>
 
-    <section class="card ping-card" :if={monitor.isHeartbeat}>
+    <section class="card ping-card" :if={monitor.isHeartbeat && !monitor.isArchived}>
         <h2>Ping it from your cron job</h2>
         <p class="muted">Add this at the end of the job. After {lateAfter} without a ping, Vigie marks it down and alerts you.</p>
         <code>{pingCommand}</code>
@@ -43,16 +48,12 @@
         <code>{badgeMarkdown}</code>
     </section>
 
-    <div class="actions-row" :if={canManage}>
+    <div class="actions-row" :if={controls}>
         <a class="btn" href={"/monitors/\(monitor.id)/edit"}>Edit</a>
-        <button class="btn danger" type="button" commandfor={"delete-dialog-\(monitor.id)"} command="show-modal">Delete monitor</button>
-        <dialog class="modal" id={"delete-dialog-\(monitor.id)"} aria-labelledby="delete-title">
-            <h2 id="delete-title">Delete {monitor.name}?</h2>
-            <p class="muted">Its checks, incidents and certificate go with it. This can't be undone.</p>
-            <.form action={"/monitors/\(monitor.id)"} method="delete" id="delete-monitor" class="modal-actions">
-                <button class="btn" type="button" commandfor={"delete-dialog-\(monitor.id)"} command="close">Cancel</button>
-                <button class="btn danger" type="submit">Delete monitor</button>
-            </.form>
-        </dialog>
+        <a class="btn danger" href={"/monitors/\(monitor.id)?archive"} esw-patch>Archive</a>
     </div>
+
+    <.modal :if={!archiving.isEmpty} id="monitor-modal" title={"Archive \(monitor.name)?"} close={"/monitors/\(monitor.id)"}>
+        <.archive-form :for={form in archiving} :key={"archive"} form={form} cancel={"/monitors/\(monitor.id)"} />
+    </.modal>
 </main>

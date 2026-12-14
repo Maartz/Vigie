@@ -8,6 +8,8 @@ struct MonitorLive: LivePage {
         let monitorId: UUID
         /// `nil` once the reader's membership has ended while the page was open.
         var page: MonitorShowView?
+        /// The archive modal's form, while `?archive` opens it.
+        var archiveForm: FormValues?
     }
 
     func title(_ state: State) -> String? {
@@ -26,6 +28,39 @@ struct MonitorLive: LivePage {
         return try await State(organizationId: monitors.organizationId, monitorId: id, page: MonitorShowView.load(id, monitors))
     }
 
+    /// `?archive` opens the archive modal for those who can archive the monitor.
+    func handleParams(_ location: LiveLocation, state: State, conn _: Connection) async throws -> State {
+        var next = state
+        next.archiveForm = location.query["archive"] != nil && state.page?.controls == true ? FormValues([:]) : nil
+        return next
+    }
+
+    func handleEvent(_ event: LiveEvent, state: State, conn: Connection) async throws -> State {
+        var next = state
+        let path = "/monitors/\(state.monitorId)"
+        switch event.name {
+        case "archive":
+            guard state.archiveForm != nil, let member = try await Member.of(conn, in: state.organizationId) else {
+                throw LiveError.invalidEvent
+            }
+            let values = event.values.compactMapValues(\.first)
+            let monitors = MonitorsContext(member: member, repo: conn.repo())
+            do {
+                try await monitors.archive(state.monitorId, reason: values["reason"] ?? "")
+            } catch let errors as ValidationErrors {
+                next.archiveForm = FormValues(values, errors: errors)
+                return next
+            }
+            next.page = try await MonitorShowView.load(state.monitorId, monitors)
+            try LiveNavigation.patch(to: path)
+        case "close-modal":
+            try LiveNavigation.patch(to: path)
+        default:
+            throw LiveError.invalidEvent
+        }
+        return next
+    }
+
     func handleInfo(_: MonitorEvent, state: State, conn: Connection) async throws -> State {
         var next = state
         guard let member = try await Member.of(conn, in: state.organizationId) else {
@@ -37,7 +72,9 @@ struct MonitorLive: LivePage {
     }
 
     func render(_ state: State) -> ESWLiveRender {
-        state.page?.render() ?? AccessRemovedView().render()
+        guard var page = state.page else { return AccessRemovedView().render() }
+        page.archiveForm = state.archiveForm
+        return page.render()
     }
 
     private static func monitorId(_ context: LiveContext) throws -> UUID {

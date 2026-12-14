@@ -1,16 +1,19 @@
 import Roost
 
-/// What the list opens over itself, from its URL: `?new`, `?peek=<id>` or `?edit=<id>`.
+/// What the list opens over itself, from its URL: `?new`, `?peek=<id>`, `?edit=<id>` or
+/// `?archive=<id>`.
 enum MonitorModal: Sendable {
     case new(FormValues)
     case peek(MonitorShowView)
     case edit(Monitor, FormValues)
+    case archive(Monitor, FormValues)
 
     /// The same modal, with its form as the reader is filling it in.
     func with(_ form: FormValues) -> MonitorModal {
         switch self {
         case .new: .new(form)
         case let .edit(monitor, _): .edit(monitor, form)
+        case let .archive(monitor, _): .archive(monitor, form)
         case .peek: self
         }
     }
@@ -25,6 +28,8 @@ struct MonitorsLiveView {
     /// For admins: nobody receives the organization's alerts.
     var noResponder = false
     var modal: MonitorModal? = nil
+    /// The archived monitors, which Vigie no longer checks.
+    var archived: [Monitor] = []
 
     var newForm: FormValues? {
         guard case let .new(form)? = modal else { return nil }
@@ -47,11 +52,18 @@ struct MonitorsLiveView {
         return form
     }
 
+    /// The archive form, as a list of zero or one, for the template's `:for`.
+    var archiving: [FormValues] {
+        guard case let .archive(_, form)? = modal else { return [] }
+        return [form]
+    }
+
     var modalTitle: String {
         switch modal {
         case .new?: "New monitor"
         case let .peek(page)?: page.monitor.name
         case let .edit(monitor, _)?: "Edit \(monitor.name)"
+        case let .archive(monitor, _)?: "Archive \(monitor.name)?"
         case nil: ""
         }
     }
@@ -61,8 +73,17 @@ struct MonitorsLiveView {
         switch modal {
         case let .peek(page)?: "/monitors/\(page.monitor.id)"
         case let .edit(monitor, _)?: "/monitors/\(monitor.id)/edit"
+        case let .archive(monitor, _)?: "/monitors/\(monitor.id)?archive"
         default: "/monitors/new"
         }
+    }
+
+    var archivedCount: String {
+        archived.count == 1 ? "1 monitor" : "\(archived.count) monitors"
+    }
+
+    func archivedOn(_ monitor: Monitor) -> String {
+        "Archived " + (monitor.archivedAt ?? .now).formatted(date: .abbreviated, time: .omitted)
     }
 
     var down: [MonitorHistory] {

@@ -10,8 +10,9 @@ struct MonitorsLive: LivePage {
         /// For admins: nobody receives the organization's alerts.
         var noResponder = false
         var accessRemoved = false
-        /// What the URL opens over the list: `?new`, `?peek=<id>` or `?edit=<id>`.
+        /// What the URL opens over the list: `?new`, `?peek=<id>`, `?edit=<id>` or `?archive=<id>`.
         var modal: MonitorModal?
+        var archived: [Monitor] = []
     }
 
     func topics(_ conn: Connection, context _: LiveContext) throws -> [String] {
@@ -40,9 +41,13 @@ struct MonitorsLive: LivePage {
         if let id = location.value("peek").flatMap(UUID.init(uuidString:)) {
             next.modal = try? await .peek(MonitorShowView.load(id, context))
         } else if canManage, let id = location.value("edit").flatMap(UUID.init(uuidString:)),
-                  let monitor = try? await context.get(id)
+                  let monitor = try? await context.get(id), !monitor.isArchived
         {
             next.modal = .edit(monitor, FormValues(monitor, Monitor.editable))
+        } else if canManage, let id = location.value("archive").flatMap(UUID.init(uuidString:)),
+                  let monitor = try? await context.get(id), !monitor.isArchived
+        {
+            next.modal = .archive(monitor, FormValues([:]))
         } else if canManage, location.query["new"] != nil {
             next.modal = .new(FormValues([:]))
         }
@@ -78,7 +83,7 @@ struct MonitorsLive: LivePage {
                     let saved = switch modal {
                     case .new: try await context.create(changes)
                     case let .edit(monitor, _): try await context.update(monitor.id, with: changes)
-                    case .peek: throw LiveError.invalidEvent
+                    case .peek, .archive: throw LiveError.invalidEvent
                     }
                     next.monitors = try await Self.history(context)
                     try LiveNavigation.patch(to: "/monitors?peek=\(saved.id)")
@@ -89,12 +94,15 @@ struct MonitorsLive: LivePage {
             } catch let errors as ValidationErrors {
                 next.modal = modal.with(FormValues(values, errors: errors))
             }
-        case "delete":
-            guard let id = event.value("id").flatMap(UUID.init(uuidString:)) else { throw LiveError.invalidEvent }
-            try await context.delete(id)
-            next.monitors = try await Self.history(context)
-            if state.modal != nil {
+        case "archive":
+            guard case let .archive(monitor, _)? = state.modal else { throw LiveError.invalidEvent }
+            let values = event.values.compactMapValues(\.first)
+            do {
+                try await context.archive(monitor.id, reason: values["reason"] ?? "")
+                next = try await Self.refresh(next, as: member, conn)
                 try LiveNavigation.patch(to: "/monitors")
+            } catch let errors as ValidationErrors {
+                next.modal = state.modal?.with(FormValues(values, errors: errors))
             }
         case "close-modal":
             try LiveNavigation.patch(to: "/monitors")
@@ -110,7 +118,7 @@ struct MonitorsLive: LivePage {
         }
         return MonitorsLiveView(
             monitors: state.monitors, organizationId: state.organizationId, canManage: state.canManage,
-            noResponder: state.noResponder, modal: state.modal
+            noResponder: state.noResponder, modal: state.modal, archived: state.archived
         ).render()
     }
 
@@ -121,7 +129,9 @@ struct MonitorsLive: LivePage {
     private static func refresh(_ state: State, as member: Member, _ conn: Connection) async throws -> State {
         var next = state
         next.canManage = member.can(.manageMonitors)
-        next.monitors = try await history(MonitorsContext(member: member, repo: conn.repo()))
+        let context = MonitorsContext(member: member, repo: conn.repo())
+        next.monitors = try await history(context)
+        next.archived = try await context.archived()
         next.noResponder = false
         if member.can(.manageMembers) {
             next.noResponder = try await !MembersContext(member: member, repo: conn.repo()).hasActiveResponder()

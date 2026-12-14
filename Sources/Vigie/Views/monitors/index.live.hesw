@@ -57,21 +57,31 @@
                         <div class="actions">
                             <a class="btn icon" href={"/monitors?peek=\(item.monitor.id)"} esw-patch aria-label={"View \(item.monitor.name)"}><.icon name="eye" /></a>
                             <a class="btn icon" :if={canManage} href={"/monitors?edit=\(item.monitor.id)"} esw-patch aria-label={"Edit \(item.monitor.name)"}><.icon name="pencil" /></a>
-                            <button class="btn icon" :if={canManage} type="button" commandfor={"delete-dialog-\(item.monitor.id)"} command="show-modal" aria-label={"Delete \(item.monitor.name)"}><.icon name="trash" /></button>
-                            <dialog :if={canManage} class="modal" id={"delete-dialog-\(item.monitor.id)"} aria-labelledby={"delete-title-\(item.monitor.id)"}>
-                                <h2 id={"delete-title-\(item.monitor.id)"}>Delete {item.monitor.name}?</h2>
-                                <p class="muted">Its checks, incidents and certificate go with it. This can't be undone.</p>
-                                <.form action={"/monitors/\(item.monitor.id)"} method="delete" id={"delete-monitor-\(item.monitor.id)"} class="modal-actions" attributes={["esw-submit": "delete"]}>
-                                    <input type="hidden" name="id" value={item.monitor.id}>
-                                    <button class="btn" type="button" commandfor={"delete-dialog-\(item.monitor.id)"} command="close">Cancel</button>
-                                    <button class="btn danger" type="submit">Delete monitor</button>
-                                </.form>
-                            </dialog>
+                            <a class="btn icon" :if={canManage} href={"/monitors?archive=\(item.monitor.id)"} esw-patch aria-label={"Archive \(item.monitor.name)"}><.icon name="archive" /></a>
                         </div>
                     </td>
                 </tr>
             </tbody>
         </table>
+    </section>
+
+    <section class="card flush" :if={!archived.isEmpty}>
+        <details class="archived">
+            <summary class="section-header">
+                <h2>Archived</h2>
+                <span class="muted">{archivedCount}. Vigie no longer checks them; their history stays.</span>
+            </summary>
+            <table class="table">
+                <tbody>
+                    <tr :for={monitor in archived} :key={monitor.id}>
+                        <th scope="row">
+                            <div class="monitor-name"><a href={"/monitors/\(monitor.id)"}><strong>{monitor.name}</strong></a><span>{monitor.target}</span></div>
+                        </th>
+                        <td class="num muted">{archivedOn(monitor)}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </details>
     </section>
 
     <section class="card share">
@@ -86,5 +96,6 @@
         <.monitor-form :if={newForm != nil} form={newForm ?? FormValues([:])} action="/monitors" method="post" submit="Add monitor" cancel="/monitors" id="new-monitor" live />
         <.monitor-form :if={editing != nil} form={editForm} action={"/monitors/\(editing?.id.uuidString ?? "")"} method="put" submit="Save changes" cancel={"/monitors?peek=\(editing?.id.uuidString ?? "")"} locked id="edit-monitor" live />
         <.monitor-peek :for={page in peeked} :key={page.monitor.id} page={page} manage={canManage} />
+        <.archive-form :for={form in archiving} :key={"archive"} form={form} cancel="/monitors" />
     </.modal>
 </main>

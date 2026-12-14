@@ -28,7 +28,7 @@ func listOpensModalsFromItsURL() async throws {
         #expect(list.text.contains(#"href="/monitors?peek=\#(shop.id)" esw-patch"#))
         #expect(list.text.contains(#"href="/monitors?new" esw-patch"#))
 
-        // A monitor's card: the page's facts, its chart and incidents, then Edit and Delete.
+        // A monitor's card: the page's facts, its chart and incidents, then Edit and Archive.
         let peek = try #require(try await modal(browser.get("/monitors?peek=\(shop.id)")))
         #expect(peek.contains(#"esw-hook="Modal""#))
         #expect(peek.contains(#">Shop</h2>"#))
@@ -36,7 +36,7 @@ func listOpensModalsFromItsURL() async throws {
         #expect(peek.contains("Recent incidents"))
         #expect(peek.contains(#"id="latency-chart""#))
         #expect(peek.contains(#"href="/monitors?edit=\#(shop.id)" esw-patch>Edit"#))
-        #expect(peek.contains(#"commandfor="peek-delete-\#(shop.id)" command="show-modal""#))
+        #expect(peek.contains(#"href="/monitors?archive=\#(shop.id)" esw-patch>Archive"#))
 
         let new = try #require(try await modal(browser.get("/monitors?new")))
         #expect(new.contains("New monitor"))
@@ -84,7 +84,7 @@ func observersOnlyLook() async throws {
         let peek = try #require(try await modal(browser.get("/monitors?peek=\(shop.id)")))
         #expect(peek.contains(#">Shop</h2>"#))
         #expect(!peek.contains("?edit="))
-        #expect(!peek.contains("Delete"))
+        #expect(!peek.contains("Archive"))
         #expect(try await modal(browser.get("/monitors?new")) == nil)
         #expect(try await modal(browser.get("/monitors?edit=\(shop.id)")) == nil)
         await app.shutdown()
@@ -133,11 +133,12 @@ func modalFormsSaveThenShowTheMonitor() async throws {
         #expect(closed.navigation == LiveNavigation(kind: .patch, url: "/monitors"))
         #expect(await !peek.html.contains(#"id="monitors-modal""#))
 
-        // Deleting from the card closes it.
-        let card = try await open("/monitors?peek=\(api.id)")
-        let deleted = try await card.handle(LiveEvent(name: "delete", values: ["id": [api.id.uuidString]]))
-        #expect(deleted.navigation == LiveNavigation(kind: .patch, url: "/monitors"))
+        // The card's Archive opens its modal; archiving, with a reason, closes it.
+        let card = try await open("/monitors?archive=\(api.id)")
+        #expect(await card.html.contains("Archive API?"))
+        let archived = try await card.handle(LiveEvent(name: "archive", values: ["reason": ["Replaced by v2"]]))
+        #expect(archived.navigation == LiveNavigation(kind: .patch, url: "/monitors"))
         #expect(await !card.html.contains(#"id="monitors-modal""#))
-        #expect(try await repo.get(Monitor.self, id: api.id) == nil)
+        #expect(try await repo.get(Monitor.self, id: api.id)?.isArchived == true)
     }
 }

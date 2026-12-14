@@ -34,7 +34,7 @@ func observersCannotChangeMonitors() async throws {
         for attempt in [
             { _ = try await olives.create(changes) },
             { _ = try await olives.update(shop.id, with: changes) },
-            { try await olives.delete(shop.id) },
+            { try await olives.archive(shop.id, reason: "Why not") },
         ] as [@Sendable () async throws -> Void] {
             let error = await #expect(throws: NexusHTTPError.self) { try await attempt() }
             #expect(error?.status == .forbidden)
@@ -49,7 +49,7 @@ func observersCannotChangeMonitors() async throws {
         let page = try await browser.get("/monitors/\(shop.id)")
         #expect(page.status.code == 200)
         #expect(page.text.contains("Shop"))
-        #expect(!page.text.contains("Delete monitor"))
+        #expect(!page.text.contains("?archive"))
         let refused = try await browser.post("/monitors/\(shop.id)", form: [
             "_method": "PUT", "name": "Renamed", "kind": "http", "url": "https://shop.example", "_csrf_token": csrf(page),
         ])
@@ -64,7 +64,7 @@ func observersCannotChangeMonitors() async throws {
         #expect(list.text.contains("Shop"))
         #expect(!list.text.contains("New monitor"))
         #expect(!list.text.contains("Edit Shop"))
-        #expect(!list.text.contains("Delete Shop"))
+        #expect(!list.text.contains("Archive Shop"))
         await app.shutdown()
     }
 }
@@ -128,7 +128,7 @@ func recordPagesFollowTheRecordsOrganization() async throws {
         let page = try await browser.get("/monitors/\(shop.id)")
         #expect(page.status.code == 200)
         #expect(page.text.contains("Globex shop"))
-        #expect(page.text.contains("Delete monitor"))
+        #expect(page.text.contains(#"href="/monitors/\#(shop.id)?archive""#))
 
         let eve = app.browser()
         await eve.signIn(token: eveToken)

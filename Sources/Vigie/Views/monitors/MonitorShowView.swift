@@ -10,6 +10,29 @@ struct MonitorShowView {
     var certificate: MonitorCertificate? = nil
     /// Admins and responders change monitors; observers only read.
     var canManage = false
+    /// Who archived it, when and why.
+    var archival: AuditEvent? = nil
+    /// The archive modal's form, while `?archive` opens it.
+    var archiveForm: FormValues? = nil
+
+    /// The archive form, as a list of zero or one, for the template's `:for`.
+    var archiving: [FormValues] {
+        archiveForm.map { [$0] } ?? []
+    }
+
+    var controls: Bool {
+        canManage && !monitor.isArchived
+    }
+
+    /// "Archived Dec 13, 2026 by ada@acme.test."
+    var archivedNote: String {
+        let when = (monitor.archivedAt ?? .now).formatted(date: .abbreviated, time: .omitted)
+        return archival.map { "Archived \(when) by \($0.actorEmail)." } ?? "Archived \(when)."
+    }
+
+    var archivedReason: String {
+        archival?.reason ?? ""
+    }
 
     var badgePath: String {
         "/badge/\(monitor.id)"
@@ -86,7 +109,8 @@ struct MonitorShowView {
             monitor: monitor, incidents: monitors.incidents(of: monitor),
             checks: monitors.checks(of: monitor, since: since), since: since,
             certificate: monitors.certificate(of: monitor),
-            canManage: monitors.member?.can(.manageMonitors) == true
+            canManage: monitors.member?.can(.manageMonitors) == true,
+            archival: monitors.archival(of: monitor)
         )
     }
 }

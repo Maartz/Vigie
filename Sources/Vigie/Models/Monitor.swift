@@ -18,9 +18,16 @@ struct Monitor {
     @Column var kind: String // http or heartbeat
     @Column var periodMinutes: Int?
     @Column var pingToken: String?
+
+    /// When it left the list. Vigie no longer checks it; its history stays.
+    @Column var archivedAt: Date?
 }
 
 extension Monitor {
+    var isArchived: Bool {
+        archivedAt != nil
+    }
+
     var isHeartbeat: Bool {
         kind == "heartbeat"
     }

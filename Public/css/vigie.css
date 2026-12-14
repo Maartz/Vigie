@@ -293,3 +293,11 @@ a.org-name:hover { background: var(--surface-2); }
 .org-menu .org-menu-link { display: block; margin-top: 6px; padding: 8px; border-top: 1px solid var(--line); border-radius: 0 0 var(--radius-sm) var(--radius-sm); color: var(--muted); text-decoration: none; }
 .org-menu .org-menu-link:hover { background: var(--surface-2); color: var(--text); }
 .alert .btn { flex: none; }
+
+/* Archived monitors: the list's folded section and the page's notice. */
+details.archived > summary { cursor: pointer; list-style: none; }
+details.archived > summary::-webkit-details-marker { display: none; }
+details.archived > summary h2::before { content: "▸"; display: inline-block; width: 1em; color: var(--muted); transition: transform .15s; }
+details.archived[open] > summary h2::before { transform: rotate(90deg); }
+.alert.archived { border-color: var(--line-strong); background: var(--surface-2); }
+.alert.archived strong { color: var(--text); }

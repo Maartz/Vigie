@@ -6,7 +6,7 @@ import Testing
 
 /// The whole product, through real forms, sessions, redirects and the real cron job:
 /// sign up, add a monitor, let the job find it down and send the alert, read the public
-/// page, keep a stranger out, delete, log out. Every page it visits must link only to
+/// page, keep a stranger out, find there's no deleting, log out. Every page it visits must link only to
 /// routes that exist. The jobs run on the test's repository, so everything rolls back.
 @Test("A user signs up, watches a site go down, and a stranger can't touch it")
 func endToEnd() async throws {
@@ -102,7 +102,7 @@ private func journey(_ app: TestApp<Vigie>, repo: any Repo, ada adaEmail: String
     #expect(status.text.contains("Major outage"))
     #expect(try await app.unroutedLinks(in: status) == [])
 
-    // Another user can neither read nor delete Ada's monitor.
+    // Another user can neither read nor change Ada's monitor.
     let bob = app.browser()
     let bobForm = try await bob.get("/auth/register")
     _ = try await bob.post("/auth/register", form: [
@@ -110,12 +110,17 @@ private func journey(_ app: TestApp<Vigie>, repo: any Repo, ada adaEmail: String
     ])
     let bobToken = try csrf(await bob.get("/monitors/new"))
     #expect(try await bob.get(location).status.code == 404)
-    #expect(try await bob.post(location, form: ["_method": "DELETE", "_csrf_token": bobToken]).status.code == 404)
+    let changed = try await bob.post(location, form: [
+        "_method": "PUT", "name": "Mine", "kind": "http", "url": "https://bob.example", "_csrf_token": bobToken,
+    ])
+    #expect(changed.status.code == 404)
 
-    // Ada deletes it; its checks go with it (ON DELETE CASCADE).
-    _ = try await ada.post(location, form: ["_method": "DELETE", "_csrf_token": token])
-    #expect(try await ada.get(location).status.code == 404)
-    #expect(try await repo.query(Check.self).where { $0.monitorId == id }.all().isEmpty)
+    // Nobody deletes a monitor, not even Ada: there's no such route. She archives it from
+    // the live pages instead (ArchiveTests).
+    let deleted = try await ada.post(location, form: ["_method": "DELETE", "_csrf_token": token])
+    #expect(deleted.status.code == 404 || deleted.status.code == 405)
+    #expect(try await ada.get(location).status.code == 200)
+    #expect(try await !repo.query(Check.self).where { $0.monitorId == id }.all().isEmpty)
 
     // Logging out closes the session.
     let loggedOut = try await ada.post("/auth/logout", form: ["_method": "DELETE", "_csrf_token": token])

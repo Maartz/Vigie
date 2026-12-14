@@ -28,6 +28,8 @@ struct UptimeContext {
         let webhooks = jobs != nil
         try await repo.transaction { tx in
             let current = try await tx.query(Monitor.self).where { $0.id == id }.lock(.update).firstOrFail()
+            // Archived while its check ran: nothing to record.
+            guard !current.isArchived else { return }
             _ = try await tx.update(Monitor.self, id: id, Changes<Monitor>()
                 .setting(\.lastStatus, to: status)
                 .setting(\.lastLatencyMs, to: latency)
@@ -57,7 +59,7 @@ struct UptimeContext {
     /// A cron job's ping: the heartbeat with this token is up. Nil when no heartbeat has it.
     func ping(token: String) async throws -> Monitor? {
         let monitor = try await repo.query(Monitor.self).where { $0.pingToken == token }.all().first
-        guard let monitor, monitor.isHeartbeat else { return nil }
+        guard let monitor, monitor.isHeartbeat, !monitor.isArchived else { return nil }
         try await record("up", for: monitor)
         return monitor
     }

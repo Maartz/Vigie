@@ -34,8 +34,16 @@ struct MonitorsContext: ResourceContext {
         }
     }
 
+    /// The monitors Vigie checks, without the archived ones.
     func list() async throws -> [Monitor] {
-        try await monitors.query().orderBy(\.createdAt, .asc).all()
+        try await monitors.query().where { $0.archivedAt.isNull() }.orderBy(\.createdAt, .asc).all()
+    }
+
+    /// The archived monitors, the last archived first.
+    func archived() async throws -> [Monitor] {
+        try await monitors.query().all()
+            .filter(\.isArchived)
+            .sorted { ($0.archivedAt ?? .distantPast) > ($1.archivedAt ?? .distantPast) }
     }
 
     func get(_ id: UUID) async throws -> Monitor {
@@ -62,6 +70,7 @@ struct MonitorsContext: ResourceContext {
         let updated = try await monitors.repo.atomically { tx in
             let monitors = tx.scoped(\Monitor.organizationId, to: organizationId)
             let before = try await monitors.get(id)
+            guard !before.isArchived else { throw Self.refusal("An archived monitor doesn't change") }
             let after = try await monitors.update(id, Monitor.validate(changes))
             let details = before.auditChanges(to: after)
             if !details.isEmpty {
@@ -76,9 +85,54 @@ struct MonitorsContext: ResourceContext {
         return updated
     }
 
-    func delete(_ id: UUID) async throws {
+    /// Vigie stops checking the monitor and it leaves the list; its checks, incidents and
+    /// page stay. A monitor whose incident is ongoing stays until the incident ends.
+    func archive(_ id: UUID, reason: String) async throws {
         try authorize(.manageMonitors)
-        return try await monitors.delete(id)
+        let reason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !reason.isEmpty else {
+            var errors = ValidationErrors()
+            errors.add(field: "reason", "Give a reason")
+            throw errors
+        }
+        let organizationId = organizationId
+        let actor = member?.user
+        let archived = try await monitors.repo.atomically { tx in
+            // The lock waits for a check being recorded, which may open an incident.
+            guard let monitor = try await tx.query(Monitor.self)
+                .where({ $0.id == id && $0.organizationId == organizationId }).lock(.update).first()
+            else {
+                throw NexusHTTPError(.notFound, message: "No monitor here")
+            }
+            guard !monitor.isArchived else { throw Self.refusal("This monitor is already archived") }
+            if try await tx.query(Incident.self).where({ $0.monitorId == id && $0.endedAt.isNull() }).first() != nil {
+                throw Self.refusal("Its incident is ongoing: archive it once the incident ends")
+            }
+            let archived = try await tx.update(Monitor.self, id: id, Changes<Monitor>().setting(\.archivedAt, to: Date.now))
+            try await AuditLog.record(
+                "monitor.archived", by: actor, organization: organizationId,
+                subject: ("monitor", id.uuidString), details: ["name": monitor.name], reason: reason, in: tx
+            )
+            return archived
+        }
+        await OrganizationEvent.broadcast(organizationId)
+        await MonitorEvent.broadcast(for: archived)
+    }
+
+    /// Monitors are archived, never deleted. `ResourceContext` asks for this method even
+    /// though `MonitorController` routes no delete (FRICTIONS #60).
+    func delete(_: UUID) async throws {
+        throw NexusHTTPError(.methodNotAllowed, message: "Monitors are archived, not deleted")
+    }
+
+    /// Who archived the monitor, when, and why.
+    func archival(of monitor: Monitor) async throws -> AuditEvent? {
+        guard monitor.isArchived else { return nil }
+        let subject = monitor.id.uuidString
+        return try await monitors.repo.query(AuditEvent.self)
+            .where { $0.organizationId == monitor.organizationId && $0.subjectId == subject && $0.action == "monitor.archived" }
+            .orderBy(\.id, .desc)
+            .first()
     }
 
     func incidents(of monitor: Monitor, limit: Int = 10) async throws -> [Incident] {
@@ -115,6 +169,13 @@ struct MonitorsContext: ResourceContext {
         guard member?.can(permission) == true else {
             throw NexusHTTPError(.forbidden, message: "Your role doesn't allow this")
         }
+    }
+
+    /// A rule that refuses the change: the form shows it above its buttons.
+    private static func refusal(_ message: String) -> ValidationErrors {
+        var errors = ValidationErrors()
+        errors.add(message)
+        return errors
     }
 }
 

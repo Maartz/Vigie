@@ -22,7 +22,8 @@ struct CertificatesContext {
 
     /// The https monitors whose certificate was never read, or not for a day.
     func due(at now: Date) async throws -> [Monitor] {
-        let monitors = try await repo.query(Monitor.self).where { $0.kind == "http" }.all().filter { $0.tlsEndpoint != nil }
+        let monitors = try await repo.query(Monitor.self).where { $0.kind == "http" && $0.archivedAt.isNull() }.all()
+            .filter { $0.tlsEndpoint != nil }
         let reads = try await repo.query(MonitorCertificate.self).all()
         let lastRead = Dictionary(uniqueKeysWithValues: reads.map { ($0.monitorId, $0.checkedAt) })
         return monitors.filter { monitor in
@@ -37,7 +38,7 @@ struct CertificatesContext {
         let webhooks = jobs != nil
         try await repo.transaction { tx in
             // The monitor's lock keeps two reads of one monitor from both inserting.
-            guard let current = try await tx.query(Monitor.self).where({ $0.id == id }).lock(.update).first() else { return }
+            guard let current = try await tx.query(Monitor.self).where({ $0.id == id }).lock(.update).first(), !current.isArchived else { return }
             let stored = try await tx.query(MonitorCertificate.self).where { $0.monitorId == id }.first()
             let warn = expiry.map { Self.warns(expiry: $0, lastWarning: stored?.warnedAt, at: now) } ?? false
 

@@ -9,7 +9,7 @@ struct CheckAllMonitorsJob: RoostJob {
 
     func execute(parameters _: Parameters, context: JobContext) async throws {
         let uptime = UptimeContext(context)
-        for monitor in try await uptime.repo.query(Monitor.self).all() {
+        for monitor in try await uptime.repo.query(Monitor.self).where({ $0.archivedAt.isNull() }).all() {
             if !monitor.isHeartbeat {
                 try await context.queue.push(CheckMonitorJob.self, parameters: .init(monitorID: monitor.id))
             } else if monitor.missedPing(at: .now) {
@@ -30,7 +30,8 @@ struct CheckMonitorJob: RoostJob {
 
     func execute(parameters: Parameters, context: JobContext) async throws {
         let uptime = UptimeContext(context)
-        guard let monitor = try await uptime.repo.get(Monitor.self, id: parameters.monitorID) else { return }
+        // A monitor archived since the job was queued isn't checked.
+        guard let monitor = try await uptime.repo.get(Monitor.self, id: parameters.monitorID), !monitor.isArchived else { return }
         let latency = await Self.ping(monitor.url)
         try await uptime.record(latency == nil ? "down" : "up", latency: latency, for: monitor)
     }

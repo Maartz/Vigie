@@ -37,7 +37,7 @@ func monitorsAreScopedToTheirOwner() async throws {
 
         #expect(try await bobs.list().isEmpty)
         await #expect(throws: SpectroError.self) { try await bobs.get(site.id) }
-        await #expect(throws: SpectroError.self) { try await bobs.delete(site.id) }
+        await #expect(throws: NexusHTTPError.self) { try await bobs.archive(site.id, reason: "Not mine") }
         #expect(try await monitors(of: ada, in: repo).list().map(\.id) == [site.id])
     }
 }

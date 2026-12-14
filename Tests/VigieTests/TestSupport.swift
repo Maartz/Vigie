@@ -97,13 +97,14 @@ func request(
         .putSessionValue(OrganizationsContext.sessionKey, organization.uuidString)
 }
 
-/// `page` as `user` opens it at `url`, connected.
+/// `page` as `user` opens it at `url`, connected. `parameters` are the route's, such as `id`.
 func connect<Page: LivePage>(
     _ page: Page, at url: String, as user: User, in organization: UUID, repo: any Repo,
-    mailer: any MailDelivery = TestDelivery()
+    parameters: [String: String] = [:], mailer: any MailDelivery = TestDelivery()
 ) async throws -> LiveSession<Connected<Page>> {
     let conn = request(url, as: user, in: organization, repo: repo, mailer: mailer)
-    let session = try await LiveSession(view: Connected(page: page, conn: conn), context: LiveContext(location: LiveLocation(url: url)))
+    let context = LiveContext(parameters: parameters, location: LiveLocation(url: url))
+    let session = try await LiveSession(view: Connected(page: page, conn: conn), context: context)
     _ = try await session.connect()
     return session
 }

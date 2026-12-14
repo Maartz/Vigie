@@ -44,17 +44,33 @@ struct MonitorFacts: ESWComponent {
     }
 }
 
+/// The form that archives a monitor, with its reason, in a modal of the page.
+struct ArchiveForm: ESWComponent {
+    static func render(form: FormValues, cancel: String) -> ESWLiveRender {
+        let refusals = form.errors.modelErrors
+        return #live("""
+        <form class="form-stack" method="post" esw-submit="archive">
+            <p class="form-error" role="alert" :for={message in refusals} :key={message}>{message}</p>
+            <p class="muted">Vigie stops checking it, and it leaves the list. Its checks, incidents and page stay.</p>
+            <div class="field"><.textarea field={form["reason"]} label="Reason" hint="Kept in the audit log." rows={2} /></div>
+            <div class="modal-actions">
+                <a class="btn" href={cancel} esw-patch>Cancel</a>
+                <button class="btn danger" type="submit">Archive</button>
+            </div>
+        </form>
+        """)
+    }
+}
+
 /// A monitor's card over the list: what its page shows first. Those who manage monitors
-/// can edit it, or delete it after a confirmation.
+/// can edit or archive it.
 struct MonitorPeek: ESWComponent {
     static func render(page: MonitorShowView, manage: Bool = false) -> ESWLiveRender {
         let monitor = page.monitor
         let incidents = Array(page.incidents.prefix(5))
         let editPath = "/monitors?edit=\(monitor.id)"
-        let confirm = "peek-delete-\(monitor.id)"
-        let confirmTitle = "\(confirm)-title"
-        let deleteAction = "/monitors/\(monitor.id)"
-        let deleteForm = "peek-delete-form-\(monitor.id)"
+        let archivePath = "/monitors?archive=\(monitor.id)"
+        let controls = manage && !monitor.isArchived
         let checks = page.checks
         let since = page.since
         return #live("""
@@ -85,19 +101,10 @@ struct MonitorPeek: ESWComponent {
                     </li>
                 </ul>
             </section>
-            <div class="modal-actions" :if={manage}>
-                <button class="btn danger" type="button" commandfor={confirm} command="show-modal">Delete</button>
+            <div class="modal-actions" :if={controls}>
+                <a class="btn danger" href={archivePath} esw-patch>Archive</a>
                 <a class="btn primary" href={editPath} esw-patch>Edit</a>
             </div>
-            <dialog :if={manage} class="modal" id={confirm} aria-labelledby={confirmTitle}>
-                <h2 id={confirmTitle}>Delete {monitor.name}?</h2>
-                <p class="muted">Its checks, incidents and certificate go with it. This can't be undone.</p>
-                <.form action={deleteAction} method="delete" id={deleteForm} class="modal-actions" attributes={["esw-submit": "delete"]}>
-                    <input type="hidden" name="id" value={monitor.id}>
-                    <button class="btn" type="button" commandfor={confirm} command="close">Cancel</button>
-                    <button class="btn danger" type="submit">Delete monitor</button>
-                </.form>
-            </dialog>
         </div>
         """)
     }
