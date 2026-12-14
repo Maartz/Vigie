@@ -1561,6 +1561,24 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   moyen de marquer le message d'une erreur comme destiné au client.
 - **Statut : à signaler.**
 
+## 72. Le JSON d'une API perd ses clés vides et coupe mal les chiffres
+
+- **Vu (14/12, script `scripts/api-check.py`) :** `conn.json(…, encoder:)` passe par
+  `JSONEncoder` de Foundation, et deux de ses défauts se voient dans une API :
+  - un `Encodable` synthétisé omet la clé d'un optionnel à `nil` : sans incident ouvert,
+    `open_incident_id` disparaît au lieu de valoir `null` ;
+  - `.convertToSnakeCase` ne coupe pas avant un chiffre : `uptime24h` reste `uptime24h`.
+    Le test de Vigie lisait la même clé fautive, donc il passait : c'est le script, qui
+    lit la clé documentée `uptime_24h`, qui l'a vu.
+
+  Vigie ajoute un property wrapper `@Nullable` qui écrit `null`, et des `CodingKeys` pour
+  `uptime_24h`.
+- **Attendu :** un encodeur JSON d'API fourni par Roost, avec des clés en snake_case,
+  les dates en ISO 8601 et les `nil` écrits `null`, pour qu'une API Roost ait des clés
+  stables sans réglage. Ce n'est pas un bug de Roost : c'est un réglage que chaque API
+  refait.
+- **Statut : à signaler.**
+
 ## 23. Pas d'équivalent des routes vérifiées (`~p`)
 
 - **Vu :** Vigie contient 29 chemins écrits en dur, dans des `redirect(to: "/...")`, des

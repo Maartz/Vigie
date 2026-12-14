@@ -106,7 +106,11 @@ func readingTheAPI() async throws {
 
         let shop = try await app.get("/api/v1/monitors/\(acme.shop.id)", headers: bearer(secret))
         #expect(shop.json["open_incident_id"] as? String == acme.incident.uuidString.lowercased() || shop.json["open_incident_id"] as? String == acme.incident.uuidString)
-        #expect(shop.json["uptime24h"] as? Double == 50)
+        #expect(shop.json["uptime_24h"] as? Double == 50)
+        // An empty value is null, never a missing key.
+        let blog = try await app.get("/api/v1/monitors/\(acme.blog.id)", headers: bearer(secret))
+        #expect(blog.json["open_incident_id"] is NSNull)
+        #expect((blog.json["monitor"] as? [String: Any])?["period_minutes"] is NSNull)
 
         let foreign = try await app.get("/api/v1/monitors/\(acme.foreign.id)", headers: bearer(secret))
         #expect(foreign.status.code == 404)
@@ -117,6 +121,7 @@ func readingTheAPI() async throws {
         #expect(incidents.count == 1)
         #expect(incidents.first?["monitor_name"] as? String == "Shop")
         #expect(incidents.first?["public_stage"] as? String == "identified")
+        #expect(incidents.first?["closed_at"] is NSNull)
         #expect(try await app.get("/api/v1/incidents?state=late", headers: bearer(secret)).status.code == 422)
 
         let detail = try await app.get("/api/v1/incidents/\(acme.incident)", headers: bearer(secret))

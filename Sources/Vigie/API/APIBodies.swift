@@ -1,18 +1,19 @@
 import Roost
 
-/// What the API writes, one type per resource. Keys come out in snake_case.
+/// What the API writes, one type per resource. Keys come out in snake_case, and every
+/// key is always there: an empty value is `null` (`@Nullable`), not a missing key.
 extension API {
     struct MonitorBody: Encodable, Sendable {
         let id: UUID
         let name: String
         let kind: String
         /// nil for a heartbeat monitor, which Vigie doesn't call.
-        let url: String?
-        let periodMinutes: Int?
+        @Nullable var url: String?
+        @Nullable var periodMinutes: Int?
         /// up, down, maintenance, or pending before the first check.
         let status: String
-        let latencyMs: Int?
-        let lastCheckedAt: Date?
+        @Nullable var latencyMs: Int?
+        @Nullable var lastCheckedAt: Date?
         let archived: Bool
 
         init(_ monitor: Monitor) {
@@ -33,10 +34,15 @@ extension API {
         let monitor: MonitorBody
         /// Percent of the last 24 hours' checks that answered, maintenance left out; nil
         /// without a check.
-        let uptime24h: Double?
-        let openIncidentId: UUID?
+        @Nullable var uptime24h: Double?
+        @Nullable var openIncidentId: UUID?
         /// Running and planned, the soonest first.
         let maintenance: [MaintenanceBody]
+
+        /// The snake_case strategy leaves `uptime24h` whole: a digit doesn't start a word.
+        enum CodingKeys: String, CodingKey {
+            case monitor, uptime24h = "uptime_24h", openIncidentId, maintenance
+        }
     }
 
     struct MaintenanceBody: Encodable, Sendable {
@@ -64,13 +70,13 @@ extension API {
         let monitorName: String
         let startedAt: Date
         /// When the monitor answered again; nil while it's down.
-        let recoveredAt: Date?
-        let closedAt: Date?
+        @Nullable var recoveredAt: Date?
+        @Nullable var closedAt: Date?
         /// What the responder who closed it wrote.
-        let cause: String?
-        let assignee: String?
+        @Nullable var cause: String?
+        @Nullable var assignee: String?
         /// The stage of the last public update; nil before the first.
-        let publicStage: String?
+        @Nullable var publicStage: String?
 
         init(_ incident: Incident, monitor: Monitor, assignee: String?, stage: StatusUpdate.Stage?) {
             id = incident.id
@@ -104,5 +110,25 @@ extension API {
 
     struct Incidents: Encodable, Sendable {
         let incidents: [IncidentBody]
+    }
+}
+
+/// An optional the API writes as `null` when empty. A synthesized `Encodable` leaves an
+/// empty optional's key out, and a client then can't tell an empty value from a typo.
+@propertyWrapper
+struct Nullable<Value: Encodable & Sendable>: Encodable, Sendable {
+    var wrappedValue: Value?
+
+    init(wrappedValue: Value?) {
+        self.wrappedValue = wrappedValue
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        if let wrappedValue {
+            try container.encode(wrappedValue)
+        } else {
+            try container.encodeNil()
+        }
     }
 }
