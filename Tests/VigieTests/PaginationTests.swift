@@ -57,8 +57,6 @@ func monitorsListPages() async throws {
         _ = try await list.handle(LiveEvent(name: LiveLocation.paramsEvent, values: ["url": ["/monitors?page=2"]]))
         #expect(rows(await list.html) == ["Site 024", "Site 025", "Site 026", "Site 028", "Site 029"])
         #expect(await list.html.contains("26–30 of 30"))
-        // Both down monitors still have their banner on page 2.
-        #expect(await list.html.contains("Site 012 is down"))
         _ = try await list.handle(LiveEvent(name: LiveLocation.paramsEvent, values: ["url": ["/monitors?peek=\(UUID())"]]))
         #expect(await list.html.contains("26–30 of 30"))
         let closed = try await list.handle(LiveEvent(name: "close-modal", values: [:]))
@@ -67,17 +65,6 @@ func monitorsListPages() async throws {
         // Past the last page: the last one.
         let far = try await connect(MonitorsLive(), at: "/monitors?page=9", as: ada, in: acme.id, repo: repo)
         #expect(await far.html.contains("26–30 of 30"))
-    }
-}
-
-@Test("Past three monitors down, one banner names the first three and counts the rest")
-func manyDownBanner() async throws {
-    try await withTestDatabase(Vigie.self) { repo in
-        let (ada, acme) = try await acme(monitors: 8, down: [1, 2, 3, 4, 5], in: repo)
-        let list = try await connect(MonitorsLive(), at: "/monitors", as: ada, in: acme.id, repo: repo)
-        #expect(await list.html.contains("Site 001, Site 002, Site 003 and 2 more are down"))
-        #expect(await !list.html.contains("Site 001 is down"))
-        #expect(await !list.html.contains(#"class="pager""#))
     }
 }
 

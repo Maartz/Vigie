@@ -6,10 +6,12 @@
     <title><%= title %> — Vigie</title>
     <link rel="stylesheet" href="/css/vigie.css">
     <script defer type="module" src="/js/hooks.js"></script>
+    <% if rail != nil { %><script defer type="module" src="/js/rail.js"></script><% } %>
 </head>
 <body class="<%= theme %>">
     <a class="skip-link" href="#content">Skip to content</a>
     <% if let user, showsApp { %>
+    <% if let rail { %><%== rail %><% } %>
     <div class="app">
         <aside class="side">
             <a class="brand" href="/monitors">

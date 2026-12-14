@@ -310,6 +310,10 @@ struct MonitorEvent: Codable, Sendable {
         let event = MonitorEvent(monitor: monitor.id, statusChanged: statusChanged)
         await vigiePubSub.broadcast(event, to: topic(monitor.organizationId))
         await vigiePubSub.broadcast(event, to: topic(monitor: monitor.id))
+        // Its rail: a check that changed nothing leaves it as it is.
+        if statusChanged {
+            await NowRail.changed(monitor.organizationId)
+        }
     }
 }
 

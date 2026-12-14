@@ -1650,6 +1650,39 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   d'augmenter `max_connections` ou de limiter le parallélisme.
 - **Statut : à signaler.**
 
+## 78. Rien de live dans le layout
+
+- **Vu (14/12, refonte « Incident command ») :** le bandeau « Now » s'affiche en haut
+  de chaque page de l'app : ce qui est down, qui l'a, quand Vigie prévient les admins.
+  Il doit se mettre à jour seul. Mais une page live ne rend que son contenu, et
+  `RoostApp.layout` est un rendu statique. `LiveRoute.render` enveloppe toujours la
+  page dans le layout et n'a pas d'API publique pour rendre une vue live à part.
+  Chaque `LivePage` n'a aussi qu'un type `Info` : abonner les cinq pages de l'app au
+  bandeau aurait demandé de fusionner leurs événements. Phoenix a
+  `live_render(@socket, RailLive, sticky: true)` pour ce cas : une vue live dans le
+  layout, qui survit à la navigation.
+- **Contourné :** le layout rend le bandeau depuis un plug (`fetchNowRail()`), et un
+  flux SSE, `GET /rail/stream`, le rend de nouveau quand un incident change. Le flux
+  s'abonne au PubSub brut sur le sujet `rail:<org>`. Une quarantaine de lignes de JS
+  ouvrent un `EventSource` par onglet, remplacent le bandeau et font avancer ses
+  chronos.
+- **Attendu :** une vue live « collante » rendue par le layout (`<.live_render
+  view={RailLive} sticky />`), ou au minimum un rendu public d'une vue live hors de
+  sa page.
+- **Statut : à signaler.**
+
+## 79. Un événement SSE ne peut pas contenir de saut de ligne
+
+- **Vu (14/12, bandeau « Now ») :** `ServerSentEvent.wireBytes` écrit
+  `data: \(data)` sur une seule ligne. Un `data` qui contient un `\n`, comme du HTML
+  rendu par un template, donne des lignes sans `data:`. Le navigateur les ignore : le
+  client ne reçoit que la première ligne, sans erreur.
+- **Contourné :** `RailController.render` remet le HTML sur une ligne avant de
+  l'envoyer.
+- **Attendu :** que `wireBytes` découpe `data` en autant de lignes `data:` qu'il a de
+  lignes, comme le veut la spec. Le navigateur les recolle avec des `\n`.
+- **Statut : à signaler.**
+
 ## 23. Pas d'équivalent des routes vérifiées (`~p`)
 
 - **Vu :** Vigie contient 29 chemins écrits en dur, dans des `redirect(to: "/...")`, des

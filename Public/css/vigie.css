@@ -56,6 +56,8 @@
     --radius-sm: 6px;
     --radius-xs: 4px;
     --side: 232px;
+    --rail-h: 0px;          /* the Now rail's height, for what sticks below it */
+    --up-lit: #5FD3A1;      /* green on ink */
     --sans: "Mona Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -103,12 +105,12 @@ code, .mono { font-family: var(--mono); font-stretch: 87.5%; font-size: .9em; }
 .skip-link { position: absolute; left: 8px; top: -64px; z-index: 50; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--text); color: var(--on-ink); font-weight: 600; text-decoration: none; }
 .skip-link:focus { top: 8px; }
 #content:focus { outline: none; }
-[id] { scroll-margin-top: 16px; }
+[id] { scroll-margin-top: calc(var(--rail-h) + 16px); }
 
 /* ---------- The shell: a sidebar, and the page beside it ---------- */
-.app { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); min-height: 100vh; }
+.app { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); min-height: calc(100vh - var(--rail-h)); }
 .side {
-    position: sticky; top: 0; height: 100vh; overflow-y: auto;
+    position: sticky; top: var(--rail-h); height: calc(100vh - var(--rail-h)); overflow-y: auto;
     display: flex; flex-direction: column; gap: 18px; padding: 18px 12px 12px;
     background: var(--bg-2); border-right: 1px solid var(--line);
 }
@@ -149,6 +151,92 @@ code, .mono { font-family: var(--mono); font-stretch: 87.5%; font-size: .9em; }
 .flashes { max-width: 1180px; margin: 0 auto; padding: 24px 24px 0; display: flex; flex-direction: column; gap: 8px; }
 .flash { padding: 10px 14px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--line); color: var(--text-2); box-shadow: var(--shadow); }
 .flash.error { background: var(--down-soft); border-color: color-mix(in srgb, var(--down) 25%, transparent); color: var(--down-text); }
+
+/* ---------- The Now rail ----------
+   Above every page of the app: what's down, who has it, and when Vigie alerts the admins
+   about what nobody has. Ink while something is down, a quiet line when all is up. */
+:root:has(.rail.trouble) { --rail-h: 72px; }
+:root:has(.rail.calm) { --rail-h: 44px; }
+.g { display: inline-block; flex: none; width: 10px; height: 10px; vertical-align: middle; }
+.g.up { border-radius: 50%; background: var(--up); }
+.g.down { border-radius: 2px; background: var(--down); }
+.g.sm { width: 8px; height: 8px; }
+.fz { display: inline-block; flex: none; width: 14px; height: 4px; border-radius: 2px; background: var(--fuse); vertical-align: middle; }
+.rail {
+    --focus: #FFFFFF;
+    position: sticky; top: 0; z-index: 20; display: flex; align-items: stretch;
+    height: var(--rail-h); background: var(--console); color: var(--console-text);
+    border-bottom: 1px solid #000;
+}
+.rail a { color: inherit; text-decoration: none; }
+.rail .g.down { background: var(--down-lit); }
+.rail .g.up { background: var(--up-lit); }
+.rail-count {
+    flex: 0 0 var(--side); display: flex; flex-direction: column; justify-content: center; gap: 5px;
+    padding: 0 22px; background: var(--alarm); color: #FFFFFF;
+}
+.rail .rail-count .g.down { width: 12px; height: 12px; background: #FFFFFF; animation: beacon 2.4s steps(1, end) infinite; }
+.rail-count .n { display: flex; align-items: center; gap: 10px; font: 800 23px/1 var(--sans); font-stretch: 125%; letter-spacing: -.015em; }
+.rail-count .sub { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; }
+@keyframes beacon { 0%, 100% { opacity: 1; } 55% { opacity: .3; } }
+.tickets { flex: 1 1 auto; min-width: 0; display: flex; align-items: stretch; gap: 8px; margin: 0; padding: 8px 8px 8px 12px; list-style: none; }
+.ticket {
+    position: relative; flex: 0 1 292px; min-width: 0;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; column-gap: 12px; row-gap: 4px;
+    padding: 0 12px; border-radius: 10px; background: var(--console-2); border: 1px solid var(--console-line);
+}
+.ticket:hover { border-color: #4A505A; }
+.t-link { min-width: 0; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+.t-link::after { content: ""; position: absolute; inset: -1px; border-radius: 10px; }
+.t-link:focus-visible { outline: none; }
+.t-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: 2px; }
+.t-link .tn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-clock { justify-self: end; font: 500 12px/1.5 var(--mono); font-stretch: 87.5%; color: var(--down-lit); font-variant-numeric: tabular-nums; }
+.t-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--console-muted); padding-left: 16px; }
+.t-who { justify-self: end; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--console-muted); }
+.t-who form { position: relative; z-index: 1; margin: 0; }
+.t-who .nobody { color: var(--fuse); font-weight: 600; }
+.rail .av {
+    display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%;
+    background: #E4E3DC; color: #3F3D36; font: 700 9px/1 var(--sans); font-stretch: 112.5%; letter-spacing: .03em;
+}
+.btn.xs { height: 24px; min-height: 0; padding: 0 9px; font-size: 12px; border-radius: 5px; }
+.fuse-line { position: absolute; left: calc(var(--burnt) * 100%); right: 0; bottom: -1px; height: 3px; border-radius: 2px; background: var(--fuse); }
+.fuse-line::before { content: ""; position: absolute; left: -3px; top: -2px; width: 7px; height: 7px; border-radius: 50%; background: #FFF3C4; box-shadow: 0 0 8px 2px rgb(255 194 51 / .7); }
+.ticket.more { flex: 0 1 200px; grid-template-columns: minmax(0, 1fr); background: transparent; border-style: dashed; }
+.more-link { flex-direction: column; align-items: flex-start; gap: 3px; }
+.more-link b { font-weight: 600; }
+.more-names { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--console-muted); }
+/* In the war room, its incident's ticket is a tab joined to the page below. */
+.ticket.here { --focus: var(--text); background: var(--bg); border-color: var(--bg); color: var(--text); border-radius: 10px 10px 0 0; margin-bottom: -9px; padding-bottom: 9px; }
+.ticket.here::before, .ticket.here::after { content: ""; position: absolute; bottom: -1px; width: 10px; height: 10px; }
+.ticket.here::before { left: -11px; background: radial-gradient(circle at 0 0, transparent 10px, var(--bg) 10.5px); }
+.ticket.here::after { right: -11px; background: radial-gradient(circle at 100% 0, transparent 10px, var(--bg) 10.5px); }
+.rail .ticket.here .g.down { background: var(--down); }
+.ticket.here .t-clock { color: var(--down-text); }
+.ticket.here .t-why, .ticket.here .t-who { color: var(--muted); }
+.ticket.here .t-who .nobody { color: var(--fuse-text); }
+.rail .ticket.here .av { background: var(--surface-2); color: var(--text-2); }
+.ticket.here .fuse-line { bottom: 6px; left: calc(12px + var(--burnt) * (100% - 24px)); right: 12px; }
+.rail-live {
+    flex: none; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; gap: 3px;
+    padding: 0 22px 0 16px; border-left: 1px solid var(--console-line);
+    font: 500 11.5px/1.4 var(--mono); font-stretch: 87.5%; color: var(--console-muted); font-variant-numeric: tabular-nums;
+}
+.rail-live .live { display: flex; align-items: center; gap: 7px; font-family: var(--sans); font-stretch: 100%; font-weight: 600; font-size: 12px; color: var(--up-lit); }
+.rail-live .live .g { animation: breathe 2.4s ease-in-out infinite; }
+.rail.offline .rail-live .live { color: var(--fuse); }
+.rail.offline .rail-live .live .g { background: var(--fuse); animation: none; }
+@keyframes breathe { 0%, 100% { box-shadow: 0 0 0 0 rgb(95 211 161 / .5); } 50% { box-shadow: 0 0 0 4px rgb(95 211 161 / 0); } }
+/* Calm: one quiet line in the page's own colours. */
+.rail.calm { --focus: var(--text); background: var(--bg-2); color: var(--text-2); border-bottom-color: var(--line); }
+.rail.calm .rail-count { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; margin: 0; background: transparent; color: var(--text); border-right: 1px solid var(--line); }
+.rail.calm .rail-count .n { font-size: 15px; }
+.rail.calm .g.up { background: var(--up); }
+.rail.calm .calm-text { flex: 1; align-self: center; margin: 0; padding: 0 20px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail.calm .rail-live { border-left-color: var(--line); color: var(--muted); flex-direction: row; align-items: center; gap: 14px; }
+.rail.calm .rail-live .live { color: var(--up-text); }
+.rail.calm.offline .rail-live .live { color: var(--fuse-text); }
 
 /* Page header */
 .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; }
@@ -252,6 +340,7 @@ input[aria-invalid="true"]:focus-visible, select[aria-invalid="true"]:focus-visi
 .btn.icon:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
 @media (pointer: coarse) {
     .btn { height: 44px; }
+    .btn.xs { height: 32px; padding: 0 12px; }
     .btn.small, .btn.icon { height: 40px; }
     .btn.icon { width: 40px; }
     input[type="text"], input[type="url"], input[type="email"], input[type="password"], input[type="number"], input[type="date"], input[type="datetime-local"], select { height: 44px; }
@@ -496,7 +585,7 @@ details.archived[open] > summary h2::before { transform: rotate(90deg); }
 /* Below 1180 px the sidebar becomes a bar on top: the brand, the organization and the
    reader on one row, the links scrolling on their own. */
 @media (max-width: 1180px) {
-    .app { grid-template-columns: minmax(0, 1fr); }
+    .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
     .side { position: static; height: auto; overflow: visible; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 24px 0; border-right: 0; border-bottom: 1px solid var(--line); }
     .org { padding: 0; }
     .org:not(.org-switcher) { padding: 5px 8px; }
@@ -509,6 +598,21 @@ details.archived[open] > summary h2::before { transform: rotate(90deg); }
     .side-nav svg.out { margin-left: 2px; }
 }
 @media (max-width: 900px) {
+    /* The rail scrolls away with the page, its tickets side by side under the count. */
+    :root:has(.rail.trouble), :root:has(.rail.calm) { --rail-h: 0px; }
+    .rail { position: relative; height: auto; flex-wrap: wrap; }
+    .rail-count { flex: 1 1 100%; flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; padding: 6px 16px; }
+    .rail-count .n { font-size: 19px; }
+    .tickets { flex: 1 1 100%; overflow-x: auto; scroll-snap-type: x mandatory; padding: 6px 16px; scrollbar-width: none; }
+    .tickets::-webkit-scrollbar { display: none; }
+    .ticket { flex: 0 0 min(300px, 80%); padding: 8px 12px; scroll-snap-align: start; }
+    .ticket.more { flex: 0 0 160px; }
+    .ticket.here { margin-bottom: 0; padding-bottom: 0; border-radius: 10px; }
+    .ticket.here::before, .ticket.here::after { display: none; }
+    .ticket.here .fuse-line { bottom: -1px; left: calc(var(--burnt) * 100%); right: 0; }
+    .rail-live { display: none; }
+    .rail.calm .rail-count { flex: 0 0 auto; border-right: 0; padding: 12px 0 12px 16px; }
+    .rail.calm .calm-text { padding: 0 16px 0 4px; }
     .side { padding: 10px 16px 0; }
     .side-foot .me { display: none; }
     .side-nav { margin: 0 -16px; }
@@ -553,7 +657,7 @@ details.archived[open] > summary h2::before { transform: rotate(90deg); }
 }
 
 @media print {
-    .side, .flashes, .no-print, .skip-link { display: none !important; }
+    .side, .rail, .flashes, .no-print, .skip-link { display: none !important; }
     .app { display: block; }
     body { background: #fff; }
     .card { box-shadow: none; break-inside: avoid; }

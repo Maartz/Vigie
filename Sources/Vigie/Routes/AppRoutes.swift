@@ -8,6 +8,7 @@ func appRoutes() -> [Route] {
     live("/monitors", MonitorsLive(), title: "Monitors")
     live("/monitors/:id", MonitorLive(), title: "Monitor")
     live("/incidents/:id", IncidentLive(), title: "Incident")
+    POST("/incidents/:id/take", IncidentController.self, .take)
     GET("/incidents/:id/postmortem", IncidentController.self, .postmortem)
     GET("/incidents/:id/postmortem.md", IncidentController.self, .markdown)
     live("/audit", AuditLive(), title: "Audit Log")
@@ -18,4 +19,5 @@ func appRoutes() -> [Route] {
     POST("/organizations", OrganizationController.self, .create)
     POST("/invitations/:token", InvitationController.self, .accept)
     POST("/organizations/:id/current", OrganizationController.self, .select)
+    GET(RailController.streamPath, RailController.self, .stream)
 }

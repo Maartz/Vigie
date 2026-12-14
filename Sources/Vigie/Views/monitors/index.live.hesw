@@ -21,18 +21,6 @@
         <a class="btn" href="/organization">Manage members</a>
     </div>
 
-    <div :for={item in downBanners} :key={item.monitor.id} class="alert" role="alert">
-        <.icon name="alert" />
-        <p><strong>{item.monitor.name} is down</strong> {reason(item)}</p>
-        <a href={"/monitors?peek=\(item.monitor.id)"} esw-patch>View monitor</a>
-    </div>
-
-    <div class="alert" role="alert" :if={manyDown != nil}>
-        <.icon name="alert" />
-        <p><strong>{manyDown ?? ""}</strong> They're at the top of the list.</p>
-        <a :if={pagination.number > 1} href="/monitors?page=1" esw-patch>See them</a>
-    </div>
-
     <section class="card empty" :if={summary.total == 0}>
         <h2>Nothing watched yet</h2>
         <p class="muted">Add a site Vigie checks every minute, or a heartbeat your cron job pings.</p>

@@ -49,14 +49,16 @@ struct IncidentsContext: Sendable {
         )
     }
 
-    /// The responder takes the incident, from whoever had it.
-    func take(_ id: UUID) async throws {
+    /// The responder takes the incident, from whoever had it; or, `onlyIfNobodyHasIt`, as
+    /// the rail's Take does, only if nobody does, for two responders taking it at once.
+    func take(_ id: UUID, onlyIfNobodyHasIt: Bool = false) async throws {
         let member = member
         try await write(id) { incident, tx in
             guard incident.assigneeId != member.user.id else { throw Self.refusal("It's already yours") }
             var previous: String?
             if let assignee = incident.assigneeId {
                 previous = try await tx.get(User.self, id: assignee)?.email
+                if onlyIfNobodyHasIt { throw Self.refusal("\(previous ?? "Someone") took it first") }
             }
             _ = try await tx.update(Incident.self, id: incident.id, Changes<Incident>().setting(\.assigneeId, to: member.user.id))
             try await IncidentLog.write(.taken, body: previous, incident: incident.id, by: member, in: tx)

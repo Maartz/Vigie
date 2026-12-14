@@ -60,6 +60,19 @@ struct LayoutView {
         return letters.isEmpty ? "?" : letters
     }
 
+    /// The rail above a member's pages, which `/rail/stream` keeps current.
+    var rail: String? {
+        guard showsApp, let rail = conn.nowRail else { return nil }
+        return NowRailView(rail: rail, csrfTag: conn.assigns["csrfTag"] as? String ?? "", here: here).render()
+    }
+
+    /// The incident whose war room this is: its ticket joins the page.
+    private var here: UUID? {
+        let parts = path.split(separator: "/")
+        guard parts.count == 2, parts[0] == "incidents" else { return nil }
+        return UUID(uuidString: String(parts[1]))
+    }
+
     private var path: String {
         conn.request.path ?? ""
     }

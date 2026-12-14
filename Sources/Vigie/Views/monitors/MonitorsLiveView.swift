@@ -40,18 +40,6 @@ struct MonitorsLiveView {
         pagination.number > 1 ? "/monitors?page=\(pagination.number)" : "/monitors"
     }
 
-    /// A banner each for up to three monitors down; past that, one for them all.
-    var downBanners: [MonitorHistory] {
-        summary.down.count > 3 ? [] : summary.down
-    }
-
-    /// "Shop, API, Docs and 4 more are down", when more than three are.
-    var manyDown: String? {
-        guard summary.down.count > 3 else { return nil }
-        let names = summary.down.prefix(3).map(\.monitor.name).joined(separator: ", ")
-        return "\(names) and \(summary.down.count - 3) more are down."
-    }
-
     var newForm: FormValues? {
         guard case let .new(form)? = modal else { return nil }
         return form

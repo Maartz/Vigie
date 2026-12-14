@@ -109,6 +109,10 @@ enum Escalation {
         }
         guard let monitor else { return outcome }
         await IncidentEvent.broadcast(id)
+        // Its ticket on the rail now says the admins know.
+        if let organization = try? await repo.get(Monitor.self, id: monitor)?.organizationId {
+            await NowRail.changed(organization)
+        }
         try await MonitorAlert.deliverPending(for: monitor, repo: repo, mailer: mailer, jobs: jobs)
         return outcome
     }

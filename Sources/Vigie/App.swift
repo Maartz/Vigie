@@ -72,7 +72,7 @@ struct Vigie: RoostApp {
     /// The boundaries only: each area's routes are in Routes/.
     @RouteBuilder var routes: [Route] {
         scope("/auth") { authRoutes() }
-        scope("/", through: [requireAuth()]) { appRoutes() }
+        scope("/", through: [requireAuth(), fetchNowRail()]) { appRoutes() }
         apiRoutes()
         publicRoutes()
     }

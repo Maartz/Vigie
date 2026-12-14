@@ -1,0 +1,39 @@
+<% if rail.tickets.isEmpty { %>
+<div class="rail calm" id="now-rail" role="region" aria-label="Now">
+    <p class="rail-count"><span class="g up" aria-hidden="true"></span><span class="n">All up</span></p>
+    <p class="calm-text"><%= calmText %></p>
+    <div class="rail-live"><span class="live"><span class="g up sm" aria-hidden="true"></span><span data-live>Live</span></span><time data-utc><%= utcNow %> UTC</time></div>
+</div>
+<% } else { %>
+<div class="rail trouble" id="now-rail" role="region" aria-label="Now">
+    <a class="rail-count" href="/monitors">
+        <span class="n"><span class="g down" aria-hidden="true"></span><%= rail.tickets.count %> down</span>
+        <% if rail.unowned > 0 { %><span class="sub"><span class="fz" aria-hidden="true"></span><%= rail.unowned %> nobody has</span><% } %>
+    </a>
+    <ul class="tickets">
+        <% for ticket in shown { %>
+        <li class="<%= ticketClass(ticket) %>">
+            <a class="t-link" id="rail-<%= ticket.incident.id %>" href="/incidents/<%= ticket.incident.id %>" aria-current="<%= current(ticket) %>"><span class="g down sm" aria-hidden="true"></span><span class="tn"><%= ticket.monitor.name %></span></a>
+            <time class="t-clock" datetime="<%= iso(ticket.incident.startedAt) %>" data-since="<%= ms(ticket.incident.startedAt) %>"><%= clock(ticket) %></time>
+            <span class="t-why"><%= why(ticket) %></span>
+            <span class="t-who">
+                <% if let assignee = ticket.assignee { %>
+                <span class="av" aria-hidden="true"><%= initials(assignee) %></span><span><%= who(assignee) %></span>
+                <% } else if ticket.escalated { %>
+                <span class="nobody">Admins alerted</span>
+                <% } else if rail.canTake { %>
+                <form method="post" action="/incidents/<%= ticket.incident.id %>/take"><%== csrfTag %><button class="btn take xs" id="take-<%= ticket.incident.id %>" type="submit">Take<span class="visually-hidden"> <%= ticket.monitor.name %></span></button></form>
+                <% } else { %>
+                <span class="nobody">Nobody yet</span>
+                <% } %>
+            </span>
+            <% if let due = ticket.escalatesAt { %><span class="fuse-line" style="--burnt: <%= burnt(ticket, due) %>" data-fuse-start="<%= ms(ticket.incident.startedAt) %>" data-fuse-end="<%= ms(due) %>" title="Vigie alerts the admins at <%= utc(due) %> UTC if nobody takes it"></span><% } %>
+        </li>
+        <% } %>
+        <% if !more.isEmpty { %>
+        <li class="ticket more"><a class="t-link more-link" href="/monitors"><b><%= more.count %> more down</b><span class="more-names"><%= moreNames %></span></a></li>
+        <% } %>
+    </ul>
+    <div class="rail-live"><span class="live"><span class="g up sm" aria-hidden="true"></span><span data-live>Live</span></span><time data-utc><%= utcNow %> UTC</time></div>
+</div>
+<% } %>
