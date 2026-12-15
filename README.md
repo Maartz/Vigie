@@ -97,7 +97,7 @@ The status page is what customers see:
 
 | Where | What |
 |-------|------|
-| `Sources/Vigie/Contexts` | The domain: checks and incidents (`UptimeContext`), escalation, the war room (`IncidentsContext`), maintenance, organizations, the audit log and reports. Pages and the API both go through these. |
+| `Sources/Vigie/Contexts` | The domain, one folder per area: `Monitoring` (checks, uptime, certificates, latency, reports), `Incidents` (the war room, escalation, post-mortems, the now rail), `OnCall` (the rotation, texts), `Organizations`, `Accounts`, `StatusPages` (with maintenance), `Audit`. Each folder's `…Context` types are what pages, the API and jobs call; the rest of the folder is their inner workings, often pure and tested without a database. `Support` holds what the areas share. |
 | `Sources/Vigie/Live`, `Views` | The live pages (`LivePage`) and their ESW templates (`*.live.hesw`). A page re-renders when a PubSub broadcast reaches it, and the browser receives only the difference. |
 | `Sources/Vigie/Channels` | Who has a war room open, through a channel and Roost's presence. |
 | `Sources/Vigie/Jobs` | Checks, alerts, webhooks, certificates, escalation and monthly reports, on Roost's PostgreSQL job queue, with cron schedules and delays. |

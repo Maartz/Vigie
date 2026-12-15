@@ -64,7 +64,7 @@ Swift Testing et RoostTest.
 ### Tâche 1 : les SMS simulés — fait (15/12, 183 tests)
 
 **Fichiers :**
-- Créer : `Sources/Vigie/Migrations/<ts>_create_text_messages.swift`, `Sources/Vigie/Models/TextMessage.swift`, `Sources/Vigie/Contexts/Texts.swift`, `Sources/Vigie/Controllers/DevTextsController.swift`, `Sources/Vigie/Views/dev/DevTextsView.swift`, `Sources/Vigie/Views/dev/texts.esw`
+- Créer : `Sources/Vigie/Migrations/<ts>_create_text_messages.swift`, `Sources/Vigie/Models/TextMessage.swift`, `Sources/Vigie/Contexts/OnCall/Texts.swift`, `Sources/Vigie/Controllers/DevTextsController.swift`, `Sources/Vigie/Views/dev/DevTextsView.swift`, `Sources/Vigie/Views/dev/texts.esw`
 - Modifier : `Sources/Vigie/Routes/AppRoutes.swift`, `Public/css/vigie.css` (Claude)
 - Tests : `Tests/VigieTests/OnCallTests.swift`
 
@@ -90,7 +90,7 @@ Swift Testing et RoostTest.
 ### Tâche 2 : le numéro de téléphone — fait (15/12, 190 tests)
 
 **Fichiers :**
-- Créer : `Sources/Vigie/Migrations/<ts>_add_phone_to_users.swift`, `Sources/Vigie/Models/PhoneCode.swift`, `Sources/Vigie/Contexts/PhonesContext.swift`
+- Créer : `Sources/Vigie/Migrations/<ts>_add_phone_to_users.swift`, `Sources/Vigie/Models/PhoneCode.swift`, `Sources/Vigie/Contexts/Accounts/PhonesContext.swift`
 - Modifier : `Sources/Vigie/Models/User.swift`, `Sources/Vigie/Controllers/AccountController.swift`, `Sources/Vigie/Views/auth/account.esw`, `Sources/Vigie/Views/auth/AccountView.swift`, `Sources/Vigie/Routes/AppRoutes.swift`
 - Tests : `Tests/VigieTests/PhoneTests.swift`
 
@@ -135,7 +135,7 @@ Swift Testing et RoostTest.
 ### Tâche 3 : le calcul de la rotation — fait (15/12, 196 tests)
 
 **Fichiers :**
-- Créer : `Sources/Vigie/Contexts/OnCallSchedule.swift`
+- Créer : `Sources/Vigie/Contexts/OnCall/OnCallSchedule.swift`
 - Tests : `Tests/VigieTests/OnCallScheduleTests.swift` (sans base)
 
 **Interfaces :**
@@ -174,12 +174,12 @@ Swift Testing et RoostTest.
 ### Tâche 4 : la rotation enregistrée et l'onglet On-call
 
 **Fichiers :**
-- Créer : `Sources/Vigie/Migrations/<ts>_create_rotations.swift`, `Sources/Vigie/Models/Rotation.swift` (avec `RotationMember`), `Sources/Vigie/Contexts/OnCallContext.swift`
+- Créer : `Sources/Vigie/Migrations/<ts>_create_rotations.swift`, `Sources/Vigie/Models/Rotation.swift` (avec `RotationMember`), `Sources/Vigie/Contexts/OnCall/OnCallContext.swift`
 - Modifier :
   - `Sources/Vigie/Views/organization/OrganizationTabs.swift` (`.escalation` devient `.onCall`, `/organization/on-call`) ;
   - `Sources/Vigie/Routes/AppRoutes.swift`, `Sources/Vigie/Live/OrganizationLive.swift` ;
   - `Sources/Vigie/Views/organization/OrganizationView.swift`, `organization.live.hesw`, `OrganizationModal.swift` ;
-  - `Sources/Vigie/Contexts/AuditLog.swift` (les noms des actions), `AuditFilter.swift` (le préfixe `on_call.` dans Organization).
+  - `Sources/Vigie/Contexts/Audit/AuditLog.swift` (les noms des actions), `Audit/AuditFilter.swift` (le préfixe `on_call.` dans Organization).
 - Tests : `Tests/VigieTests/OnCallTests.swift`, et la mise à jour de `EscalationTests` et `FilterTests` pour le nouveau chemin.
 
 **Interfaces :**
@@ -208,7 +208,7 @@ Swift Testing et RoostTest.
 ### Tâche 5 : les remplacements
 
 **Fichiers :**
-- Créer : `Sources/Vigie/Migrations/<ts>_create_on_call_covers.swift`, `Sources/Vigie/Models/OnCallCover.swift`, `Sources/Vigie/Contexts/OnCall.swift`
+- Créer : `Sources/Vigie/Migrations/<ts>_create_on_call_covers.swift`, `Sources/Vigie/Models/OnCallCover.swift`, `Sources/Vigie/Contexts/OnCall/OnCall.swift`
 - Modifier : `OnCallContext.swift`, la vue et le template de l'organisation, `OrganizationModal.swift`
 - Tests : `Tests/VigieTests/OnCallTests.swift` et `OnCallScheduleTests.swift`
 
@@ -243,8 +243,8 @@ Swift Testing et RoostTest.
 - Créer : `Sources/Vigie/Migrations/<ts>_add_paging.swift`, `Sources/Vigie/Models/Page.swift`
 - Modifier :
   - `Sources/Vigie/Models/MonitorAlert.swift` (`channel`, `userId` ; `enqueue` ; `deliverPending`) ;
-  - `Contexts/OnCall.swift` (`paging`) ;
-  - `Contexts/UptimeContext.swift`, `Contexts/Escalation.swift` ;
+  - `Contexts/OnCall/OnCall.swift` (`paging`) ;
+  - `Contexts/Monitoring/UptimeContext.swift`, `Contexts/Incidents/Escalation.swift` ;
   - `Models/IncidentEntry.swift` (`takenByText`) ;
   - `Views/monitors/MonitorRow.swift`, `Views/incidents/incident.live.hesw` et la vue du rail (« Paged Rex Alvarez »).
 - Tests : `Tests/VigieTests/PagingTests.swift`
@@ -277,7 +277,7 @@ Swift Testing et RoostTest.
 ### Tâche 7 : répondre « 1 »
 
 **Fichiers :**
-- Modifier : `Contexts/OnCall.swift`, `Contexts/IncidentsContext.swift` (`take(_:onlyIfNobodyHasIt:byText:)`), `Contexts/IncidentLog.swift` et le rendu du flux, `Controllers/DevTextsController.swift`
+- Modifier : `Contexts/OnCall/OnCall.swift`, `Contexts/Incidents/IncidentsContext.swift` (`take(_:onlyIfNobodyHasIt:byText:)`), `Contexts/Incidents/IncidentLog.swift` et le rendu du flux, `Controllers/DevTextsController.swift`
 - Tests : `Tests/VigieTests/PagingTests.swift`
 
 **Interfaces :**
