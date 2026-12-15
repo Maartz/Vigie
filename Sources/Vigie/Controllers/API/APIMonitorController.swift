@@ -52,7 +52,7 @@ struct APIMonitorController {
     func endMaintenance() async throws -> Connection {
         try await conn.api {
             let client = try writer()
-            guard let id = conn.params["id"].flatMap(UUID.init(uuidString:)) else {
+            guard let id = conn.param("id", as: UUID.self) else {
                 throw NexusHTTPError(.notFound, message: "No maintenance window here")
             }
             try await MaintenanceContext(member: client.member, repo: conn.repo(), via: client.label, jobs: conn[JobQueueKey.self]).cancel(id)
@@ -77,7 +77,7 @@ struct APIMonitorController {
     }
 
     private func monitorId() throws -> UUID {
-        guard let id = conn.params["id"].flatMap(UUID.init(uuidString:)) else {
+        guard let id = conn.param("id", as: UUID.self) else {
             throw NexusHTTPError(.notFound, message: "No monitor here")
         }
         return id

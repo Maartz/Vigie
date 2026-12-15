@@ -33,6 +33,9 @@ struct MonitorForm: ESWComponent {
         let url = form[\Monitor.url]
         let period = form[\Monitor.periodMinutes]
         let webhook = form[\Monitor.webhookUrl]
+        let publicName = form[\Monitor.publicName]
+        // Shown unless the form says otherwise, as a new monitor is.
+        let shown = form[\Monitor.onStatusPage].value != "false"
         let kinds = kinds
         let periods = periods
         let heartbeat = kind.value == "heartbeat"
@@ -46,6 +49,14 @@ struct MonitorForm: ESWComponent {
             <div :if={!locked || !heartbeat} class={locked ? "field" : "field http-only"}><.input field={url} label="URL" type="url" placeholder="https://example.com" /></div>
             <div :if={!locked || heartbeat} class={locked ? "field" : "field heartbeat-only"}><.select field={period} label="Expect a ping" options={periods} selected="60" /></div>
             <div class="field"><.input field={webhook} label="Slack or Discord webhook (optional)" type="url" placeholder="https://hooks.slack.com/services/…" /></div>
+            <fieldset class="field status-choice">
+                <legend>Public status page</legend>
+                <div class="seg two">
+                    <label><input type="radio" name="onStatusPage" value="true" checked={shown}>Show it</label>
+                    <label><input type="radio" name="onStatusPage" value="false" checked={!shown}>Keep it internal</label>
+                </div>
+            </fieldset>
+            <div class="field public-only"><.input field={publicName} label="Name customers read (optional)" hint="Leave empty to use the name above, such as “Checkout” for “checkout-api-eu”." maxLength={80} /></div>
             <div class="actions-row">
                 <.button primary>{submit}</.button>
                 <a :if={!live} class="btn" href={cancel}>Cancel</a>

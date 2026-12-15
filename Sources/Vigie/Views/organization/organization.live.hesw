@@ -5,13 +5,20 @@
             <h1>{organization.name}</h1>
         </div>
         <div class="header-actions">
-            <a class="btn" href="/organization?new" esw-patch>New organization</a>
-            <a class="btn" :if={canManage} href="/organization?rename" esw-patch>Rename</a>
-            <a class="btn primary" :if={canManage} href="/organization?invite" esw-patch>Invite</a>
+            <a class="btn primary" :if={canManage && onMembers} href="/organization?invite" esw-patch>Invite</a>
+            <a class="btn primary" :if={onTokens} href="/organization/tokens?token" esw-patch>New token</a>
+            <details class="more-menu">
+                <summary class="btn icon" aria-label="More actions" title="More actions"><.icon name="more" /></summary>
+                <div class="menu-pop">
+                    <a class="menu-item" :if={canManage} href={"\(tabPath)?rename"} esw-patch><.icon name="pencil" />Rename…</a>
+                    <a class="menu-item" href={"\(tabPath)?new"} esw-patch><.icon name="plus" />New organization…</a>
+                </div>
+            </details>
         </div>
     </div>
+    <.organization-tabs current={tab.rawValue} canManage={canManage} canViewAudit={canViewAudit} />
 
-    <div class="alert" role="alert" :if={canManage && noResponder}>
+    <div class="alert" role="alert" :if={canManage && noResponder && !onTokens}>
         <.icon name="alert" />
         <p><strong>Nobody gets alerts.</strong>Only responders receive incident and certificate alerts. Invite one, or make a member a responder.</p>
     </div>
@@ -19,7 +26,7 @@
     <p class="flash" role="status" :if={notice != nil}>{notice ?? ""}</p>
     <p class="flash error" role="alert" :if={problem != nil}>{problem ?? ""}</p>
 
-    <section class="card flush" aria-labelledby="members-title">
+    <section class="card flush" aria-labelledby="members-title" :if={onMembers}>
         <div class="section-header">
             <h2 id="members-title">Members</h2>
             <span class="muted">{headcount}. Everyone here sees this list; admins manage it.</span>
@@ -37,23 +44,24 @@
                 <tr :for={item in active} :key={item.membership.id}>
                     <td>
                         <div class="member-name">
-                            <strong>{item.user.email}</strong>
+                            <strong>{item.user.displayName}</strong>
                             <span class="tag" :if={isMe(item)}>You</span>
                             <span class="tag" :if={item.membership.external}>External</span>
                         </div>
+                        <p class="member-email addr" :if={item.user.name != nil} title={item.user.email}>{item.user.email}</p>
                     </td>
                     <td><span class={"role \(item.role.rawValue)"}>{roleName(item.role)}</span></td>
-                    <td class="muted">{since(item)}</td>
+                    <td class="muted member-since"><span class="phone-only">Joined </span>{since(item)}</td>
                     <td class="row-actions" :if={canManage}>
-                        <a class="btn small" href={"/organization?role=\(item.membership.id)"} esw-patch aria-label={"Change the role of \(item.user.email)"}>Change role</a>
-                        <a class="btn small danger" :if={!isMe(item)} href={"/organization?deactivate=\(item.membership.id)"} esw-patch aria-label={"Deactivate \(item.user.email)"}>Deactivate</a>
+                        <a class="btn small" href={"/organization?role=\(item.membership.id)"} esw-patch aria-label={"Change the role of \(item.user.displayName)"}>Change role</a>
+                        <a class="btn small danger" :if={!isMe(item)} href={"/organization?deactivate=\(item.membership.id)"} esw-patch aria-label={"Deactivate \(item.user.displayName)"}>Deactivate</a>
                     </td>
                 </tr>
             </tbody>
         </table>
     </section>
 
-    <section class="card flush" :if={canManage && !invitations.isEmpty}>
+    <section class="card flush" :if={onMembers && canManage && !invitations.isEmpty}>
         <div class="section-header">
             <h2>Invited</h2>
             <span class="muted">They join when they accept the email's link. Only admins see this list.</span>
@@ -78,7 +86,7 @@
         </table>
     </section>
 
-    <section class="card flush" :if={!deactivated.isEmpty}>
+    <section class="card flush" :if={onMembers && !deactivated.isEmpty}>
         <div class="section-header">
             <h2>Deactivated</h2>
             <span class="muted">No access anymore. What they did stays in the audit log.</span>
@@ -88,9 +96,10 @@
                 <tr :for={item in deactivated} :key={item.membership.id} class="deactivated">
                     <td style="width: 42%">
                         <div class="member-name">
-                            <strong>{item.user.email}</strong>
+                            <strong>{item.user.displayName}</strong>
                             <span class="tag" :if={item.membership.external}>External</span>
                         </div>
+                        <p class="member-email addr" :if={item.user.name != nil} title={item.user.email}>{item.user.email}</p>
                     </td>
                     <td style="width: 18%"><span class="role">{roleName(item.role)}</span></td>
                     <td style="width: 16%" class="muted">Left {since(item)}</td>
@@ -102,22 +111,37 @@
         </table>
     </section>
 
-    <section class="card escalation-card">
+    <section class="card escalation-card" :if={onEscalation}>
         <div>
             <h2>Escalation</h2>
             <p>{escalationText}</p>
         </div>
-        <a class="btn small" :if={canManage} href="/organization?escalation" esw-patch>Change</a>
+        <a class="btn small" :if={canManage} href="/organization/escalation?escalation" esw-patch>Change</a>
     </section>
 
-    <section class="card flush tokens-card" :if={canManage}>
+    <section class="card who-card" :if={onEscalation} aria-labelledby="who-title">
+        <h2 id="who-title">Who gets alerts</h2>
+        <dl class="who-gets">
+            <div>
+                <dt><span class="role responder">Responders</span></dt>
+                <dd :if={!responders.isEmpty}>{names(responders)}: every incident and certificate alert, by mail.</dd>
+                <dd :if={responders.isEmpty} class="down-text">Nobody. Make a member a responder, or invite one.</dd>
+            </div>
+            <div>
+                <dt><span class="role admin">Admins</span></dt>
+                <dd>{names(admins)}: only the escalation above, about an incident nobody takes.</dd>
+            </div>
+        </dl>
+    </section>
+
+    <section class="card flush tokens-card" :if={onTokens}>
         <div class="section-header">
             <div>
                 <h2>API tokens</h2>
                 <span class="muted">For scripts: read monitors and incidents, or schedule maintenance from a deploy. A token acts for the admin who created it, and stops working if they stop being admin.</span>
             </div>
-            <a class="btn small" href="/organization?token" esw-patch>New token</a>
         </div>
+        <p class="tokens-empty muted" :if={tokens.isEmpty}>No token yet. Create one for each script, so that you can revoke one without stopping the others.</p>
         <table class="table members" :if={!tokens.isEmpty}>
             <tbody>
                 <tr :for={row in tokens} :key={row.token.id}>
@@ -130,7 +154,7 @@
                     <td style="width: 16%"><span class={"tag access \(row.token.access.rawValue)"}>{row.access}</span></td>
                     <td class="muted">{row.created} · {row.usage}</td>
                     <td class="row-actions">
-                        <a class="btn small danger" href={"/organization?revoke-token=\(row.token.id)"} esw-patch aria-label={"Revoke the token \(row.token.name)"}>Revoke</a>
+                        <a class="btn small danger" href={"/organization/tokens?revoke-token=\(row.token.id)"} esw-patch aria-label={"Revoke the token \(row.token.name)"}>Revoke</a>
                     </td>
                 </tr>
             </tbody>
@@ -147,7 +171,7 @@
         </details>
     </section>
 
-    <section class="card roles-card">
+    <section class="card roles-card" :if={onMembers}>
         <h2>What each role can do</h2>
         <dl class="roles">
             <div><dt><span class="role admin">Admin</span></dt><dd>Manages members and monitors, and reads the audit log. Gets no alerts, except about an incident nobody takes. Always internal.</dd></div>
@@ -156,13 +180,13 @@
         </dl>
     </section>
 
-    <.modal :if={modal != nil} id="organization-modal" title={modalTitle} close="/organization">
+    <.modal :if={modal != nil} id="organization-modal" title={modalTitle} close={tabPath}>
         <p class="form-error" role="alert" :for={message in refusals} :key={message}>{message}</p>
 
         <form :if={isRenaming} class="form-stack" method="post" esw-submit="rename">
             <div class="field"><.input field={form["name"]} label="Name" maxLength={100} /></div>
             <div class="modal-actions">
-                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
                 <button class="btn primary" type="submit">Rename</button>
             </div>
         </form>
@@ -171,7 +195,7 @@
             <div class="field"><.input field={form["name"]} label="Name" placeholder="Globex" required={true} maxLength={100} /></div>
             <p class="muted">You'll be its admin, and Vigie switches to it right away.</p>
             <div class="modal-actions">
-                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
                 <button class="btn primary" type="submit">Create organization</button>
             </div>
         </.form>
@@ -182,7 +206,7 @@
             <div class="field"><.input field={form["external"]} label="External: works outside your company" type="checkbox" /></div>
             <p class="muted">Vigie emails them a link that works once, for a week.</p>
             <div class="modal-actions">
-                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
                 <button class="btn primary" type="submit">Send invitation</button>
             </div>
         </form>
@@ -191,7 +215,7 @@
             <div class="field"><.select field={form["minutes"]} label="Alert the admins after" options={OrganizationView.escalationOptions} /></div>
             <p class="muted">Counted from the incident's opening, for an incident no responder has taken while its monitor is still down. Incidents waiting now follow the new delay.</p>
             <div class="modal-actions">
-                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
                 <button class="btn primary" type="submit">Save</button>
             </div>
         </form>
@@ -201,7 +225,7 @@
             <div class="field"><.select field={form["access"]} label="Access" options={OrganizationView.accessOptions} /></div>
             <p class="muted">Read lists monitors and incidents. Read and write also schedules and ends maintenance windows.</p>
             <div class="modal-actions">
-                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
                 <button class="btn primary" type="submit">Create token</button>
             </div>
         </form>
@@ -214,14 +238,14 @@
             </div>
             <p class="secret-warning" role="alert" hidden>You haven't copied it, and Vigie can't show it again. Copy it, or close and revoke it later.</p>
             <div class="modal-actions">
-                <a class="btn primary secret-done" href="/organization" esw-patch>Done</a>
+                <a class="btn primary secret-done" href={tabPath} esw-patch>Done</a>
             </div>
         </div>
 
         <form :if={revokingToken} class="form-stack" method="post" esw-submit="revoke-token">
             <p class="muted">Every request that sends it gets a 401 from now on. A script that uses it needs a new token.</p>
             <div class="modal-actions">
-                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
                 <button class="btn danger" type="submit">Revoke</button>
             </div>
         </form>
@@ -229,7 +253,7 @@
         <form :if={revoking} class="form-stack" method="post" esw-submit="revoke">
             <p class="muted">The link in their email stops working. You can invite them again later.</p>
             <div class="modal-actions">
-                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
                 <button class="btn danger" type="submit">Revoke</button>
             </div>
         </form>
@@ -239,7 +263,7 @@
             <div class="field"><.input field={form["external"]} label="External: works outside your company" type="checkbox" /></div>
             <div class="field"><.textarea field={form["reason"]} label="Reason" hint="Kept in the audit log." rows={2} /></div>
             <div class="modal-actions">
-                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
                 <button class="btn primary" type="submit">Change role</button>
             </div>
         </form>
@@ -248,7 +272,7 @@
             <p class="muted">They lose access right away, on every open page. What they did stays in the audit log, and you can reactivate them later.</p>
             <div class="field"><.textarea field={form["reason"]} label="Reason" hint="Kept in the audit log." rows={2} /></div>
             <div class="modal-actions">
-                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
                 <button class="btn danger" type="submit">Deactivate</button>
             </div>
         </form>
@@ -257,7 +281,7 @@
             <div class="field"><.select field={form["role"]} label="Role" options={OrganizationView.roles} /></div>
             <div class="field"><.textarea field={form["reason"]} label="Reason" hint="Kept in the audit log." rows={2} /></div>
             <div class="modal-actions">
-                <a class="btn" href="/organization" esw-patch>Cancel</a>
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
                 <button class="btn primary" type="submit">Reactivate</button>
             </div>
         </form>

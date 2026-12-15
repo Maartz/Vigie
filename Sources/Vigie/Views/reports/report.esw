@@ -39,6 +39,7 @@
                         <a href="/monitors/<%= line.monitor.id %>"><%= line.monitor.name %></a>
                         <% if line.monitor.isArchived { %><span class="tag">Archived</span><% } %>
                         <span class="muted small mono target"><%= line.monitor.target %></span>
+                        <% if !line.coverage.isEmpty { %><span class="coverage"><%= line.coverage %>: the uptime covers that part of the month.</span><% } %>
                     </td>
                     <td class="<%= uptimeClass(line) %>"><%= line.uptimeText %></td>
                     <td class="num"><%= downtime(line) %></td>

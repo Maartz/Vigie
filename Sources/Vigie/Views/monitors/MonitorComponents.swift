@@ -72,13 +72,16 @@ struct MonitorPeek: ESWComponent {
         let editPath = "/monitors?edit=\(monitor.id)"
         let archivePath = "/monitors?archive=\(monitor.id)"
         let controls = manage && !monitor.isArchived
-        let checks = page.checks
-        let since = page.since
         return #live("""
         <div class="peek">
             <div class="peek-summary">
                 <p class="mono">{monitor.target}</p>
                 <.status-pill status={monitor.lastStatus} />
+            </div>
+            <div :if={page.openIncident != nil} class={page.incidentAlertClass} role="status">
+                <span class={page.incidentGlyph} aria-hidden="true"></span>
+                <p><strong>{page.incidentHeadline}</strong> {page.incidentNote}</p>
+                <a class="btn primary" href={page.warRoomPath}>Open the war room</a>
             </div>
             <.monitor-facts page={page} />
             <section :if={!monitor.isHeartbeat}>
@@ -86,7 +89,7 @@ struct MonitorPeek: ESWComponent {
                     <h3>Latency, last 24 h</h3>
                     <span class="muted mono">{page.latencySummary}</span>
                 </div>
-                <.latency-chart checks={checks} since={since} />
+                <.latency-chart latency={page.latencyHistory} monitor={monitor.id} />
             </section>
             <section :if={monitor.isHeartbeat}>
                 <h3>Ping it from your cron job</h3>

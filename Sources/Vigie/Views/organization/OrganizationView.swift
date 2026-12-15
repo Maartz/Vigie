@@ -18,7 +18,7 @@ enum OrganizationModal: Sendable {
     /// The modal of `location`, or nil when it opens none for this reader.
     init?(_ location: LiveLocation, page: OrganizationView) {
         func member(_ key: String) -> Member? {
-            location.value(key).flatMap(UUID.init(uuidString:)).flatMap { id in
+            location.value(key, as: UUID.self).flatMap { id in
                 page.members.first { $0.membership.id == id }
             }
         }
@@ -28,7 +28,7 @@ enum OrganizationModal: Sendable {
             return nil
         } else if location.query["invite"] != nil {
             self = .invite(FormValues(["role": Membership.Role.responder.rawValue]))
-        } else if let invitation = location.value("revoke").flatMap(UUID.init(uuidString:)).flatMap({ id in
+        } else if let invitation = location.value("revoke", as: UUID.self).flatMap({ id in
             page.invitations.first { $0.id == id }
         }) {
             self = .revoke(invitation)
@@ -38,7 +38,7 @@ enum OrganizationModal: Sendable {
             self = .escalation(FormValues(["minutes": page.organization.escalationMinutes.map(String.init) ?? "off"]))
         } else if location.query["token"] != nil {
             self = .newToken(FormValues(["access": ApiToken.Access.read.rawValue]))
-        } else if let row = location.value("revoke-token").flatMap(UUID.init(uuidString:)).flatMap({ id in
+        } else if let row = location.value("revoke-token", as: UUID.self).flatMap({ id in
             page.tokens.first { $0.token.id == id }
         }) {
             self = .revokeToken(row.token)
@@ -121,6 +121,8 @@ struct OrganizationView {
     /// The live API tokens, which only admins see.
     var tokens: [TokenRow] = []
     var modal: OrganizationModal? = nil
+    /// The tab open: members, escalation or API tokens.
+    var tab = OrganizationTab.members
     /// What the last action did, such as sending an invitation.
     var notice: String? = nil
     /// Why the last action failed, outside a modal.
@@ -128,6 +130,43 @@ struct OrganizationView {
 
     var canManage: Bool {
         me.can(.manageMembers)
+    }
+
+    var canViewAudit: Bool {
+        me.can(.viewAudit)
+    }
+
+    /// Where closing a modal goes: the tab it opened over.
+    var tabPath: String {
+        tab.path
+    }
+
+    var onMembers: Bool {
+        tab == .members
+    }
+
+    var onEscalation: Bool {
+        tab == .escalation
+    }
+
+    var onTokens: Bool {
+        tab == .tokens && canManage
+    }
+
+    /// The active responders: they get every incident and certificate alert.
+    var responders: [Member] {
+        active.filter { $0.role == .responder }
+    }
+
+    var admins: [Member] {
+        active.filter { $0.role == .admin }
+    }
+
+    /// "Ada, Bob and Cy", in English whatever the server's locale.
+    func names(_ members: [Member]) -> String {
+        let names = members.map(\.user.displayName)
+        guard let last = names.last else { return "" }
+        return names.count == 1 ? last : names.dropLast().joined(separator: ", ") + " and " + last
     }
 
     var active: [Member] {
@@ -146,9 +185,9 @@ struct OrganizationView {
         switch modal {
         case .rename?: "Rename the organization"
         case .newOrganization?: "New organization"
-        case let .role(member, _)?: "Change the role of \(member.user.email)"
-        case let .deactivate(member, _)?: "Deactivate \(member.user.email)?"
-        case let .reactivate(member, _)?: "Reactivate \(member.user.email)"
+        case let .role(member, _)?: "Change the role of \(member.user.displayName)"
+        case let .deactivate(member, _)?: "Deactivate \(member.user.displayName)?"
+        case let .reactivate(member, _)?: "Reactivate \(member.user.displayName)"
         case .invite?: "Invite a member"
         case let .revoke(invitation)?: "Revoke the invitation to \(invitation.email)?"
         case .escalation?: "Escalation"

@@ -1,10 +1,12 @@
 import Roost
 
-/// The current organization: its name and its members. Every member reads it. Admins
-/// rename it, set its escalation, invite people and change members in modals the URL
-/// opens: `?rename`, `?escalation`, `?invite`, `?revoke=<invitation>`, `?role=<membership>`,
-/// `?deactivate=<membership>`, `?reactivate=<membership>`, `?token` and
-/// `?revoke-token=<token>`. Anyone can start a new organization from `?new`.
+/// The current organization, in tabs: its members at `/organization`, its escalation at
+/// `/organization/escalation`, and, for admins, its API tokens at `/organization/tokens`.
+/// The audit log is a tab too, but a page of its own (`AuditLive`). Every member reads it.
+/// Admins rename it, set its escalation, invite people and change members in modals the
+/// URL opens over a tab: `?rename`, `?escalation`, `?invite`, `?revoke=<invitation>`,
+/// `?role=<membership>`, `?deactivate=<membership>`, `?reactivate=<membership>`, `?token`
+/// and `?revoke-token=<token>`. Anyone can start a new organization from `?new`.
 struct OrganizationLive: LivePage {
     typealias Info = OrganizationEvent
 
@@ -13,6 +15,8 @@ struct OrganizationLive: LivePage {
         /// nil once the reader's membership has ended while the page was open.
         var page: OrganizationView?
         var modal: OrganizationModal?
+        /// From the URL's path: `/organization`, `/organization/escalation` or `/organization/tokens`.
+        var tab = OrganizationTab.members
         var notice: String?
         var problem: String?
     }
@@ -37,6 +41,12 @@ struct OrganizationLive: LivePage {
     /// there or an admin's modal for someone else, shows the page alone.
     func handleParams(_ location: LiveLocation, state: State, conn _: Connection) async throws -> State {
         var next = state
+        next.tab = OrganizationTab(path: location.path)
+        if next.tab == .tokens, state.page?.canManage != true {
+            // Only admins have API tokens.
+            try LiveNavigation.patch(to: OrganizationTab.members.path, replace: true)
+            next.tab = .members
+        }
         next.modal = state.page.flatMap { OrganizationModal(location, page: $0) }
         return next
     }
@@ -68,7 +78,7 @@ struct OrganizationLive: LivePage {
                 )
                 next.notice = "Invitation sent to \(invitation.email)."
             case ("resend", _):
-                guard let id = values["id"].flatMap(UUID.init(uuidString:)),
+                guard let id = event.value("id", as: UUID.self),
                       let invitation = state.page?.invitations.first(where: { $0.id == id })
                 else { throw LiveError.invalidEvent }
                 do {
@@ -108,7 +118,7 @@ struct OrganizationLive: LivePage {
             case let ("reactivate", .reactivate(target, _)?):
                 try await members.reactivate(target.membership.id, as: Self.role(values), reason: reason)
             case ("close-modal", _):
-                try LiveNavigation.patch(to: "/organization")
+                try LiveNavigation.patch(to: state.tab.path)
                 return state
             default:
                 throw LiveError.invalidEvent
@@ -118,7 +128,7 @@ struct OrganizationLive: LivePage {
             return next
         }
         if state.modal != nil {
-            try LiveNavigation.patch(to: "/organization")
+            try LiveNavigation.patch(to: state.tab.path)
         }
         return try await Self.reload(next, conn)
     }
@@ -126,6 +136,8 @@ struct OrganizationLive: LivePage {
     func render(_ state: State) -> ESWLiveRender {
         guard var page = state.page else { return AccessRemovedView().render() }
         page.modal = state.modal
+        // A reader who stopped being admin leaves the tokens tab.
+        page.tab = state.tab == .tokens && !page.canManage ? .members : state.tab
         page.notice = state.notice
         page.problem = state.problem
         return page.render()

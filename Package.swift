@@ -9,7 +9,7 @@ let frameworkPath = ProcessInfo.processInfo.environment["ROOST_FRAMEWORK_PATH"]
     ?? ecosystem.map { "\($0)/Roost" }
 let frameworkDependency: Package.Dependency = frameworkPath.map {
     .package(name: "swift-roost", path: $0)
-} ?? .package(url: "https://github.com/roost-framework/swift-roost.git", from: "4.1.0")
+} ?? .package(url: "https://github.com/roost-framework/swift-roost.git", from: "4.2.0")
 let eswPath = ProcessInfo.processInfo.environment["ROOST_ESW_PATH"]
     ?? ecosystem.map { "\($0)/esw" }
 let eswDependency: Package.Dependency = eswPath.map {
@@ -45,6 +45,8 @@ let package = Package(
             resources: [
                 .copy("Migrations/SQL"),
             ],
+            // Until the first ESW and Roost releases with assignAsync.
+            swiftSettings: frameworkPath != nil && eswPath != nil ? [.define("ESW_ASYNC_ASSIGNMENTS")] : [],
             plugins: [
                 .plugin(name: "ESWBuildPlugin", package: "esw"),
                 // Lists Migrations/ for `migrations: .discovered`.

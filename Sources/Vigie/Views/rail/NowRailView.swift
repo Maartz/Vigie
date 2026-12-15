@@ -28,8 +28,19 @@ struct NowRailView {
     }
 
     /// "116 monitors, 3 in maintenance".
+    /// "All up", unless a monitor is down with no incident open: its responder closed it
+    /// without recovery.
+    var calmLabel: String {
+        rail.down > 0 ? "\(rail.down) down" : "All up"
+    }
+
+    var calmGlyph: String {
+        rail.down > 0 ? "g down" : "g up"
+    }
+
     var calmText: String {
         guard rail.monitors > 0 else { return "No monitors yet" }
+        if rail.down > 0 { return "No incident open: closed without recovery" }
         let watched = rail.monitors == 1 ? "1 monitor" : "\(rail.monitors) monitors"
         return rail.maintenance > 0 ? "\(watched), \(rail.maintenance) in maintenance" : watched
     }
@@ -48,14 +59,12 @@ struct NowRailView {
     }
 
     /// "You", or the part of the email before the @.
-    func who(_ email: String) -> String {
-        email == rail.reader ? "You" : String(email.split(separator: "@").first ?? Substring(email))
+    func who(_ person: Person) -> String {
+        person.id == rail.reader ? "You" : person.shortName
     }
 
-    func initials(_ email: String) -> String {
-        let name = email.split(separator: "@").first.map(String.init) ?? email
-        let letters = name.split(whereSeparator: { "._+-".contains($0) }).prefix(2).compactMap(\.first)
-        return letters.isEmpty ? "?" : String(letters).uppercased()
+    func initials(_ person: Person) -> String {
+        person.initials
     }
 
     /// How long it has been down, as the browser goes on counting it: "03:13", "1:04:15".

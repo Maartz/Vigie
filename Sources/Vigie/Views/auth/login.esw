@@ -14,6 +14,7 @@
         <.form action="/auth/login" method="post" class="form-stack">
             <label>Email<input type="email" name="email" value="<%= email %>" autocomplete="email" required></label>
             <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+            <p class="small"><a href="/auth/reset">Forgot your password?</a></p>
             <.button primary>Log in</.button>
         </.form>
     </section>

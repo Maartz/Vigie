@@ -15,3 +15,13 @@ struct EscalateIncidentJob: RoostJob {
         try await Escalation.escalate(parameters.incidentId, repo: context.repo(), mailer: context.mailer, jobs: context.queue)
     }
 }
+
+/// Each minute, escalates the incidents whose `EscalateIncidentJob` never ran. That job
+/// stays the usual path: this one only catches what it missed (`Escalation.sweep`).
+struct EscalateOverdueIncidentsJob: RoostJob {
+    struct Parameters: Codable, Sendable {}
+
+    func execute(parameters _: Parameters, context: JobContext) async throws {
+        try await Escalation.sweep(repo: context.repo(), mailer: context.mailer, jobs: context.queue)
+    }
+}

@@ -149,17 +149,17 @@ func warRoomOffersBothForms() async throws {
         #expect(html.contains("Your organization only"))
         #expect(html.contains("Public update"))
         #expect(html.contains("Anyone can read it on your status page, and nobody subscribed to it yet."))
-        #expect(html.contains(#"<option value="investigating" selected"#))
+        #expect(html.contains(#"value="investigating" checked"#))
 
         let room = try await outage.room(as: outage.rex)
         try await outage.publish(.identified, "The payment provider is down.", in: room)
-        #expect(await room.html.contains(#"<option value="identified" selected"#))
+        #expect(await room.html.contains(#"value="identified" checked"#))
 
         // Shop answers again: resolved is likely next.
         try await UptimeContext(repo: repo, mailer: TestDelivery(), jobs: nil)
             .record("up", latency: 30, for: #require(try await repo.get(Monitor.self, id: outage.shop.id)))
         let recovered = try await outage.room(as: outage.rex).html
-        #expect(recovered.contains(#"<option value="resolved" selected"#))
+        #expect(recovered.contains(#"value="resolved" checked"#))
     }
 }
 
@@ -259,5 +259,54 @@ func subscriptionLinks() async throws {
         let gone = try await browser.get("/subscriptions/\(token)")
         #expect(gone.status.code == 404)
         #expect(gone.text.contains("This link no longer works"))
+    }
+}
+
+@Test("The status page shows only the monitors the team shows, by the name customers read")
+func statusPageChoosesItsMonitors() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let outage = try await Outage(repo)
+        let ada = try await monitors(of: outage.ada, in: repo)
+        // Shop goes by its public name; Blog stays internal. The edit form keeps both.
+        let shop = try FormValues(["name": "Shop", "kind": "http", "url": "http://127.0.0.1:9", "onStatusPage": "true", "publicName": "Online store"])
+            .decode(Monitor.editable)
+        _ = try await ada.update(outage.shop.id, with: shop)
+        let blogId = try #require(try await repo.query(Monitor.self).where { $0.name == "Blog" }.first()).id
+        let blog = try FormValues(["name": "Blog", "kind": "http", "url": "http://127.0.0.1:9", "onStatusPage": "false", "publicName": ""])
+            .decode(Monitor.editable)
+        _ = try await ada.update(blogId, with: blog)
+        let long = try FormValues(["name": "Blog", "kind": "http", "url": "http://127.0.0.1:9", "publicName": String(repeating: "a", count: 81)])
+            .decode(Monitor.editable)
+        await #expect(throws: ValidationErrors.self) { _ = try await ada.update(blogId, with: long) }
+
+        let page = try await outage.page().html
+        #expect(page.contains("Online store"))
+        #expect(!page.contains("Blog"))
+        #expect(!page.contains(">Shop<"))
+
+        // Blog's room has nothing to publish; the context refuses it too.
+        let blogIncident = outage.quiet
+        let room = try await connect(IncidentLive(), at: "/incidents/\(blogIncident)", as: outage.rex, in: outage.acme.id, repo: repo, parameters: ["id": blogIncident.uuidString])
+        let html = await room.html
+        #expect(html.contains("Not shown there"))
+        #expect(!html.contains(#"esw-submit="publish""#))
+        let refused = await #expect(throws: ValidationErrors.self) {
+            try await outage.context(outage.rex).publish(blogIncident, stage: .investigating, message: "Looking")
+        }
+        #expect(messages(refused) == ["This monitor isn't on the status page: there's nothing to publish"])
+
+        // A subscriber's email names the monitor as the page does.
+        try await StatusPage.subscribe("fan@example.com", to: outage.acme.id, repo: repo, mailer: TestDelivery())
+        let token = try #require(try await repo.query(StatusSubscription.self).first()).token
+        _ = try await StatusPage.confirm(token: token, repo: repo)
+        let update = try await outage.context(outage.rex).publish(outage.incident, stage: .investigating, message: "Looking into it")
+        let mailer = TestDelivery()
+        try await StatusPage.notify(update, repo: repo, mailer: mailer, jobs: nil)
+        #expect(await mailer.sentEmails.first?.subject == "[Acme] Investigating: Online store")
+
+        // The edit form reads the choices it saved.
+        let saved = try #require(try await repo.get(Monitor.self, id: blogId))
+        #expect(FormValues(saved, Monitor.editable)[\Monitor.onStatusPage].value == "false")
+        #expect(FormValues(outage.shop, Monitor.editable)[\Monitor.onStatusPage].value == "")
     }
 }

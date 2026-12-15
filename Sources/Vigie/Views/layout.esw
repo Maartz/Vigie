@@ -44,14 +44,13 @@
                     <li><a href="/reports" aria-current="<%= current("/reports") %>"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5v-4M6.5 13.5v-8M10.5 13.5v-6M14 13.5H1.5"/></svg>Reports</a></li>
                     <li><a href="/organization" aria-current="<%= current("/organization") %>"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6" cy="5.5" r="2.5"/><path d="M1.5 14c0-2.5 2-4.5 4.5-4.5s4.5 2 4.5 4.5M11 3.2a2.5 2.5 0 0 1 0 4.6M12.5 9.8c1.2.6 2 2 2 4.2"/></svg>Organization</a></li>
                     <% } %>
-                    <% if canViewAudit { %>
-                    <li><a href="/audit" aria-current="<%= current("/audit") %>"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4h9M5.5 8h9M5.5 12h9M2 4h.5M2 8h.5M2 12h.5"/></svg>Audit log</a></li>
-                    <% } %>
                 </ul>
             </nav>
             <div class="side-foot">
-                <span class="avatar-mark" aria-hidden="true"><%= initials(user.email) %></span>
-                <span class="me"><b><%= user.email %></b><% if let role { %><span><%= role %></span><% } %></span>
+                <a class="me-link" href="/account" aria-current="<%= current("/account") %>" title="Your account">
+                    <span class="avatar-mark" aria-hidden="true"><%= user.person.initials %></span>
+                    <span class="me"><b><%= user.displayName %></b><% if let role { %><span><%= role %></span><% } %></span>
+                </a>
                 <.form action="/auth/logout" method="delete">
                     <button class="btn icon" type="submit" title="Log out"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5H3.5v11H6M10 5l3 3-3 3M13 8H6"/></svg><span class="visually-hidden">Log out</span></button>
                 </.form>

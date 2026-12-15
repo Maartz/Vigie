@@ -11,7 +11,7 @@ struct UptimeController {
     }
 
     func badge() async throws -> Connection {
-        guard let id = conn.params["id"].flatMap(UUID.init(uuidString:)) else {
+        guard let id = conn.param("id", as: UUID.self) else {
             throw NexusHTTPError(.notFound, message: "No badge here")
         }
 

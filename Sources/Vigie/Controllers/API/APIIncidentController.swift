@@ -35,7 +35,7 @@ struct APIIncidentController {
         try await conn.api {
             let repo = conn.repo()
             let organizationId = try conn.apiClient.organizationId
-            guard let id = conn.params["id"].flatMap(UUID.init(uuidString:)),
+            guard let id = conn.param("id", as: UUID.self),
                   let incident = try await repo.get(Incident.self, id: id),
                   let monitor = try await repo.get(Monitor.self, id: incident.monitorId),
                   monitor.organizationId == organizationId

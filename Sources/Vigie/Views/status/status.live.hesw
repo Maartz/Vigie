@@ -36,7 +36,7 @@
         <h2 id="rows-title" class="list-title">{rowsTitle}</h2>
         <article :for={item in rows} :key={item.monitor.id} id={"status-\(item.monitor.id)"} class="status-row">
             <header>
-                <h3>{item.monitor.name}</h3>
+                <h3>{item.monitor.publicTitle}</h3>
                 <span class="status-state"><.status-pill status={item.monitor.lastStatus} small /><span class="muted">{detail(item)}</span></span>
             </header>
             <.uptime-bars checks={item.checks} limit={60} wide />
@@ -49,7 +49,7 @@
         <ul class="operational-grid">
             <li :for={item in grid} :key={item.monitor.id} id={"status-\(item.monitor.id)"} class={gridClass(item)}>
                 <span class="dot" aria-hidden="true"></span>
-                <span class="name">{item.monitor.name}</span>
+                <span class="name">{item.monitor.publicTitle}</span>
                 <span class="mono muted">{item.uptimeText}</span>
             </li>
         </ul>

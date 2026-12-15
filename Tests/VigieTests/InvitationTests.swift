@@ -200,14 +200,14 @@ func registeringFromAnInvitation() async throws {
 
         // Another email than the invitation's is refused.
         let refused = try await browser.post("/auth/register", form: [
-            "email": "mallory@example.com", "password": "a-long-password", "invitation": token, "_csrf_token": csrf(form),
+            "name": "Test person", "email": "mallory@example.com", "password": "a-long-password", "invitation": token, "_csrf_token": csrf(form),
         ])
         #expect(refused.status.code == 422)
         #expect(refused.text.contains("This invitation is for another email"))
         #expect(try await repo.query(User.self).where { $0.email == "mallory@example.com" }.first() == nil)
 
         let joined = try await browser.post("/auth/register", form: [
-            "email": "alice@example.com", "password": "a-long-password", "invitation": token, "_csrf_token": csrf(form),
+            "name": "Test person", "email": "alice@example.com", "password": "a-long-password", "invitation": token, "_csrf_token": csrf(form),
         ])
         #expect(joined.header(.location) == "/monitors")
         let alice = try #require(try await repo.query(User.self).where { $0.email == "alice@example.com" }.first())

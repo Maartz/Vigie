@@ -4,8 +4,7 @@ import Roost
 struct MonitorShowView {
     let monitor: Monitor
     let incidents: [Incident]
-    let checks: [Check]
-    let since: Date
+    var latencyHistory: LatencyLoad = .loading
     /// The last read of an https check's certificate.
     var certificate: MonitorCertificate? = nil
     /// Admins and responders change monitors; observers only read.
@@ -20,6 +19,10 @@ struct MonitorShowView {
     var maintenanceForm: FormValues? = nil
     /// Why the last action failed, outside a form, such as ending a window that's over.
     var problem: String? = nil
+    /// Who has the open incident, if it's still down: "You" or their name.
+    var owner: String? = nil
+    /// Admins and responders take an incident from here, as from the rail.
+    var canAct = false
 
     static let durationOptions = MaintenanceContext.durations.map { minutes in
         (value: String(minutes), label: minutes < 60 ? "\(minutes) minutes" : minutes == 60 ? "1 hour" : "\(minutes / 60) hours")
@@ -115,9 +118,13 @@ struct MonitorShowView {
     }
 
     var latencySummary: String {
-        let latencies = checks.compactMap(\.latencyMs).sorted()
-        guard let peak = latencies.last else { return "No answer yet" }
-        return "Median \(latencies[latencies.count / 2]) ms, peak \(peak) ms"
+        switch latencyHistory {
+        case .loading: return "Loading latency…"
+        case .failure: return "Latency unavailable"
+        case .success(let history):
+            guard let median = history.median, let peak = history.peak else { return "No answer yet" }
+            return "Median \(median) ms, peak \(peak) ms"
+        }
     }
 
     /// The line a heartbeat's cron job runs once it's done.
@@ -155,7 +162,7 @@ struct MonitorShowView {
     }
 
     func started(_ incident: Incident) -> String {
-        incident.startedAt.formatted(date: .abbreviated, time: .shortened)
+        UTC.minute(incident.startedAt) + " UTC"
     }
 
     func lasted(_ incident: Incident) -> String {
@@ -165,6 +172,51 @@ struct MonitorShowView {
     /// The incident's war room.
     func roomPath(_ incident: Incident) -> String {
         "/incidents/\(incident.id)"
+    }
+
+    // MARK: The incident still open
+
+    /// The newest incident still waiting for its cause, down or recovered.
+    var openIncident: Incident? {
+        incidents.first { !$0.isClosed }
+    }
+
+    var incidentHeadline: String {
+        guard let incident = openIncident else { return "" }
+        if let ended = incident.endedAt { return "Recovered at \(UTC.minute(ended)) UTC, not closed." }
+        return "Down since \(UTC.minute(incident.startedAt)) UTC."
+    }
+
+    var incidentNote: String {
+        guard let incident = openIncident else { return "" }
+        if incident.endedAt != nil { return "Give it a cause in the war room to close it." }
+        guard let owner else { return "Nobody has taken it yet." }
+        return owner == "You" ? "You have it." : "\(owner) has it."
+    }
+
+    var incidentDown: Bool {
+        openIncident.map { $0.endedAt == nil } ?? false
+    }
+
+    var incidentAlertClass: String {
+        incidentDown ? "alert incident-alert down" : "alert incident-alert"
+    }
+
+    var incidentGlyph: String {
+        incidentDown ? "g down" : "g up"
+    }
+
+    var warRoomPath: String {
+        openIncident.map(roomPath) ?? ""
+    }
+
+    /// Down, nobody has it, and the reader may take it.
+    var canTake: Bool {
+        incidentDown && owner == nil && canAct
+    }
+
+    var warRoomButtonClass: String {
+        canTake ? "btn" : "btn primary"
     }
 
     /// Closed, or still waiting for a responder to give its cause.
@@ -178,14 +230,16 @@ struct MonitorShowView {
 
     static func load(_ id: UUID, _ monitors: MonitorsContext) async throws -> MonitorShowView {
         let monitor = try await monitors.get(id)
-        let since = Date.now.addingTimeInterval(-24 * 3600)
+        let incidents = try await monitors.incidents(of: monitor)
+        let open = incidents.first { !$0.isClosed && $0.endedAt == nil }
         return try await MonitorShowView(
-            monitor: monitor, incidents: monitors.incidents(of: monitor),
-            checks: monitors.checks(of: monitor, since: since), since: since,
+            monitor: monitor, incidents: incidents,
             certificate: monitors.certificate(of: monitor),
             canManage: monitors.member?.can(.manageMonitors) == true,
             archival: monitors.archival(of: monitor),
-            maintenance: monitors.maintenance(of: monitor)
+            maintenance: monitors.maintenance(of: monitor),
+            owner: monitors.owner(of: open),
+            canAct: monitors.member?.can(.actOnIncident) == true
         )
     }
 }

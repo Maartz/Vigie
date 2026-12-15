@@ -41,8 +41,8 @@ private struct Room {
         "/incidents/\(incident)"
     }
 
-    func open(_ url: String? = nil, as user: User) async throws -> LiveSession<Connected<IncidentLive>> {
-        try await connect(IncidentLive(), at: url ?? path, as: user, in: acme.id, repo: repo, parameters: ["id": incident.uuidString])
+    func open(_ url: String? = nil, as user: User, mailer: any MailDelivery = TestDelivery()) async throws -> LiveSession<Connected<IncidentLive>> {
+        try await connect(IncidentLive(), at: url ?? path, as: user, in: acme.id, repo: repo, parameters: ["id": incident.uuidString], mailer: mailer)
     }
 
     func context(_ user: User) async throws -> IncidentsContext {
@@ -64,12 +64,12 @@ func responderTakesAndNotes() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let room = try await Room(repo)
         let page = try await room.open(as: room.rex)
-        #expect(await page.html.contains("<h1>Shop incident</h1>"))
-        #expect(await page.html.contains(#"<dt>Who has it</dt><dd class="soon">Nobody yet"#))
+        #expect(await page.html.contains("<h1>Shop</h1>"))
+        #expect(await page.html.contains(#"<dd class="who-big nobody">Nobody yet</dd>"#))
         #expect(await page.html.contains("Shop stopped answering."))
 
         _ = try await page.handle(LiveEvent(name: "take"))
-        #expect(await page.html.contains(#"<dt>Who has it</dt><dd class="">You"#))
+        #expect(await page.html.contains(/class="who-big"><span class="av" aria-hidden="true">[A-Z?]+<\/span><span><span class="addr" title="You">You</))
         #expect(await page.html.contains("Took the incident."))
         #expect(await !page.html.contains(#"esw-click="take""#))
 
@@ -79,7 +79,7 @@ func responderTakesAndNotes() async throws {
         _ = try await page.handle(LiveEvent(name: "note", values: ["body": [long]]))
         #expect(await page.html.contains("Keep the note under 2,000 characters"))
         _ = try await page.handle(LiveEvent(name: "note", values: ["body": ["Restarting the pods"]]))
-        #expect(await page.html.contains(#"<p class="entry-text">Restarting the pods</p>"#))
+        #expect(await page.html.contains(#"<p class="bubble">Restarting the pods</p>"#))
         #expect(await !page.html.contains("Restarting the pods</textarea>"))
 
         let mine = try await room.entries().filter { !$0.byVigie }
@@ -98,7 +98,7 @@ func takingOverSaysFromWhom() async throws {
         #expect(messages(error) == ["It's already yours"])
 
         let page = try await room.open(as: room.sam)
-        #expect(await page.html.contains(#"<dt>Who has it</dt><dd class="">rex@vigie.test"#))
+        #expect(await page.html.contains(/class="who-big email"><span class="av" aria-hidden="true">R<\/span><span><span class="addr" title="rex@vigie.test">rex@vigie.test</))
         #expect(await page.html.contains("Take over from rex@vigie.test"))
         _ = try await page.handle(LiveEvent(name: "take"))
         #expect(await page.html.contains("Took the incident over from rex@vigie.test."))
@@ -158,21 +158,89 @@ func closedRoomIsReadOnly() async throws {
     }
 }
 
-@Test("Admins and observers read the room without acting in it")
-func adminsAndObserversOnlyRead() async throws {
+@Test("Observers read the room without acting in it")
+func observersOnlyRead() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let room = try await Room(repo)
-        for user in [room.ada, room.olive] {
-            let page = try await room.open("\(room.path)?close", as: user)
-            let html = await page.html
-            #expect(html.contains("Shop stopped answering."))
-            #expect(html.contains("Only responders act in the war room"))
-            #expect(!html.contains(#"esw-click="take""#))
-            #expect(!html.contains("Post note"))
-            #expect(!html.contains(#"id="incident-modal""#))
-            let error = await #expect(throws: NexusHTTPError.self) { try await room.context(user).take(room.incident) }
+        let page = try await room.open("\(room.path)?close", as: room.olive)
+        let html = await page.html
+        #expect(html.contains("Shop stopped answering."))
+        #expect(html.contains("Observers follow the war room; admins and responders act in it."))
+        #expect(!html.contains(#"esw-click="take""#))
+        #expect(!html.contains("Post note"))
+        #expect(!html.contains(#"id="incident-modal""#))
+        #expect(try await (room.open("\(room.path)?handover", as: room.olive)).html.contains(#"id="handover-modal""#) == false)
+        for attempt in [
+            { try await room.context(room.olive).take(room.incident) },
+            { try await room.context(room.olive).handOver(room.incident, to: room.rex.id, note: "") },
+        ] as [@Sendable () async throws -> Void] {
+            let error = await #expect(throws: NexusHTTPError.self) { try await attempt() }
             #expect(error?.status == .forbidden)
         }
+    }
+}
+
+@Test("The escalation alerts the admins, so an admin takes the incident like a responder")
+func adminsAct() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let room = try await Room(repo)
+        let page = try await room.open(as: room.ada)
+        #expect(await page.html.contains(#"esw-click="take""#))
+        _ = try await page.handle(LiveEvent(name: "take"))
+        #expect(await page.html.contains("Took the incident."))
+        #expect(try await room.entries().last?.authorRole == .admin)
+    }
+}
+
+@Test("A member who acts hands the incident to another, who gets an email; the timeline keeps their note")
+func handOver() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let room = try await Room(repo)
+        try await room.context(room.rex).take(room.incident)
+        #expect(try await room.open(as: room.rex).html.contains(#"href="/incidents/\#(room.incident)?handover""#))
+
+        let mailer = TestDelivery()
+        let page = try await room.open("\(room.path)?handover", as: room.rex, mailer: mailer)
+        let modal = await page.html
+        #expect(modal.contains(#"id="handover-modal""#))
+        // The others who act: not Rex, who has it, nor Olive, who observes.
+        #expect(modal.contains(#"<option value="\#(room.ada.id.uuidString)">ada@vigie.test, admin</option>"#))
+        #expect(modal.contains("sam@vigie.test, responder"))
+        #expect(!modal.contains("rex@vigie.test, responder"))
+        #expect(!modal.contains("olive@vigie.test"))
+
+        #expect(modal.contains(#"<option value="" selected>Choose a teammate</option>"#))
+        _ = try await page.handle(LiveEvent(name: "handover", values: ["to": [""], "note": ["Over to you."]]))
+        #expect(await page.html.contains("Choose who gets it"))
+        _ = try await page.handle(LiveEvent(name: "handover", values: ["to": [room.sam.id.uuidString], "note": [String(repeating: "a", count: 2001)]]))
+        #expect(await page.html.contains("Keep the note under 2,000 characters"))
+        _ = try await page.handle(LiveEvent(name: "handover", values: ["to": [room.sam.id.uuidString], "note": ["The load balancer is the suspect."]]))
+        let after = try await room.open(as: room.rex).html
+        #expect(after.contains("Handed the incident to sam@vigie.test."))
+        #expect(after.contains("The load balancer is the suspect."))
+        let incident = try #require(try await repo.get(Incident.self, id: room.incident))
+        #expect(incident.assigneeId == room.sam.id)
+
+        // The email waits in the outbox until the change commits, then goes out.
+        let mail = try #require(await mailer.sentEmails.last)
+        #expect(mail.to == "sam@vigie.test")
+        #expect(mail.subject == "rex@vigie.test handed you the Shop incident")
+        #expect(mail.body.contains("The load balancer is the suspect."))
+        #expect(mail.body.contains("/incidents/\(room.incident)"))
+        #expect(try await room.entries().last?.body == "Mail delivered to sam@vigie.test")
+
+        // Refused: to whoever has it, to oneself, to an observer, once closed.
+        let sam = try await room.context(room.sam)
+        for (to, message) in [(room.sam.id, "Take the incident instead"), (room.olive.id, "Choose an admin or a responder of the organization")] {
+            let error = await #expect(throws: ValidationErrors.self) { try await sam.handOver(room.incident, to: to, note: "") }
+            #expect(messages(error) == [message])
+        }
+        let ada = try await room.context(room.ada)
+        let theirs = await #expect(throws: ValidationErrors.self) { try await ada.handOver(room.incident, to: room.sam.id, note: "") }
+        #expect(messages(theirs) == ["It's already theirs"])
+        try await sam.close(room.incident, cause: "A bad deploy.")
+        let closed = await #expect(throws: ValidationErrors.self) { try await sam.handOver(room.incident, to: room.rex.id, note: "") }
+        #expect(messages(closed) == ["This incident is closed"])
     }
 }
 
@@ -191,7 +259,7 @@ func strangersGetNotFound() async throws {
         await ivys.signIn(ivy, token: ivyToken)
         let page = try await ivys.get(room.path)
         #expect(page.status == .ok)
-        #expect(page.text.contains("<h1>Shop incident</h1>"))
+        #expect(page.text.contains("<h1>Shop</h1>"))
 
         let eves = app.browser()
         await eves.signIn(eve, token: eveToken)
@@ -240,10 +308,65 @@ func feedFoldsDeliveries() async throws {
         let page = try await room.open(as: room.rex)
         let html = await page.html
         #expect(run >= 3)
-        #expect(html.contains("<summary>\(run) alerts delivered</summary>"))
-        #expect(html.contains("<li>Mail delivered to c@vigie.test</li>"))
+        #expect(html.contains("</svg>\(run) alerts delivered</summary>"))
+        #expect(html.contains("</svg>Mail delivered to c@vigie.test</li>"))
         // Alone after the take, the last delivery keeps its own line.
-        #expect(html.contains(#"<p class="entry-text">Mail delivered to d@vigie.test</p>"#))
+        #expect(html.contains(#"<p class="tl-text">Mail delivered to d@vigie.test</p>"#))
         #expect(html.contains(#"<span class="tag">Internal</span>"#) == false)
+    }
+}
+
+@Test("The monitor's page points to the war room while its incident is open, says who has it, and takes it")
+func monitorPagePointsToTheRoom() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let room = try await Room(repo)
+        func session(as user: User) async throws -> LiveSession<Connected<MonitorLive>> {
+            try await connect(
+                MonitorLive(), at: "/monitors/\(room.shop.id)", as: user, in: room.acme.id, repo: repo,
+                parameters: ["id": room.shop.id.uuidString]
+            )
+        }
+        func page(as user: User) async throws -> String {
+            try await session(as: user).html
+        }
+        let down = try await page(as: room.rex)
+        #expect(down.contains(#"class="alert incident-alert down""#))
+        #expect(down.contains("Nobody has taken it yet."))
+        #expect(down.contains(#"esw-click="take">Take it</button>"#))
+        #expect(down.contains(#"<a class="btn" href="\#(room.path)">Open the war room</a>"#))
+        // An observer follows it: no Take.
+        #expect(try await !page(as: room.olive).contains("Take it"))
+        // The list's peek points to the room too.
+        let peek = try await connect(MonitorsLive(), at: "/monitors?peek=\(room.shop.id)", as: room.olive, in: room.acme.id, repo: repo)
+        #expect(await peek.html.contains(#"<a class="btn primary" href="\#(room.path)">Open the war room</a>"#))
+
+        let rex = try await session(as: room.rex)
+        _ = try await rex.handle(LiveEvent(name: "take"))
+        let taken = await rex.html
+        #expect(taken.contains("You have it."))
+        #expect(!taken.contains("Take it"))
+        #expect(try await repo.get(Incident.self, id: room.incident)?.assigneeId == room.rex.id)
+        #expect(try await page(as: room.sam).contains("rex@vigie.test has it."))
+        #expect(try await page(as: room.sam).contains(#"<a class="btn primary" href="\#(room.path)">Open the war room</a>"#))
+
+        try await UptimeContext(repo: repo, mailer: TestDelivery(), jobs: nil)
+            .record("up", latency: 30, for: #require(try await repo.get(Monitor.self, id: room.shop.id)))
+        let recovered = try await page(as: room.rex)
+        #expect(recovered.contains("not closed.</strong> Give it a cause in the war room to close it."))
+
+        try await room.context(room.rex).close(room.incident, cause: "A bad deploy.")
+        #expect(try await !page(as: room.rex).contains("incident-alert"))
+    }
+}
+
+@Test("While nothing is published, the console says customers see the monitor down without a word")
+func consoleSaysWhatCustomersSee() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let room = try await Room(repo)
+        #expect(try await room.open(as: room.rex).html.contains("Customers see it down, with no explanation"))
+        try await room.context(room.rex).close(room.incident, cause: "A bad deploy.")
+        let closed = try await room.open(as: room.rex).html
+        #expect(closed.contains("Nothing was posted publicly"))
+        #expect(closed.contains(/Closed at \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC by rex@vigie.test./))
     }
 }

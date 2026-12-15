@@ -4,6 +4,7 @@ import Roost
 struct RegisterView {
     var email: String = ""
     var organization: String = ""
+    var name: String = ""
     var error: String? = nil
     /// The token of the invitation being accepted, if any: the account joins its
     /// organization instead of starting one.

@@ -32,6 +32,37 @@ func heartbeatPing() async throws {
     }
 }
 
+@Test("Only HTTP pages load checks for the latency chart")
+func latencyHistoryOnMonitorPages() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let owner = try await makeUser("history@vigie.test", in: repo)
+        let context = try await monitors(of: owner, in: repo)
+        let changes = try FormValues([
+            "name": "Backups", "kind": "heartbeat", "url": "", "periodMinutes": "60",
+        ]).decode(Monitor.editable)
+        let heartbeat = try await context.create(changes)
+        let site = try await makeMonitor("Site", for: owner, in: repo)
+        for monitor in [heartbeat, site] {
+            var check = Check()
+            check.monitorId = monitor.id
+            check.status = "up"
+            check.latencyMs = monitor.isHeartbeat ? nil : 42
+            _ = try await repo.insert(check)
+        }
+
+        for monitor in [heartbeat, site] {
+            let session = try await connect(
+                MonitorLive(), at: "/monitors/\(monitor.id)", as: owner, in: context.organizationId, repo: repo,
+                parameters: ["id": monitor.id.uuidString]
+            )
+            let html = await session.html
+            #expect(html.contains("latency-chart") == !monitor.isHeartbeat)
+            #expect(html.contains("Median 42 ms, peak 42 ms") == !monitor.isHeartbeat)
+            await session.close()
+        }
+    }
+}
+
 @Test("A heartbeat needs a period it can promise, and no URL")
 func heartbeatValidation() async throws {
     func changes(_ values: [String: String]) throws -> Changes<Monitor> {
@@ -76,7 +107,7 @@ func heartbeatPage() {
     monitor.periodMinutes = 60
     monitor.pingToken = "abc123"
     monitor.createdAt = .now
-    let html = MonitorShowView(monitor: monitor, incidents: [], checks: [], since: .now).render().html
+    let html = MonitorShowView(monitor: monitor, incidents: []).render().html
     #expect(html.contains("curl -fsS --retry 3 "))
     #expect(html.contains("/ping/abc123"))
     #expect(html.contains("a ping every 60 min"))
@@ -91,7 +122,7 @@ func heartbeatThroughTheForms() async throws {
         let ada = app.browser()
         let register = try await ada.get("/auth/register")
         _ = try await ada.post("/auth/register", form: [
-            "email": "cron@vigie.test", "password": "a-long-password", "organization": "Acme", "_csrf_token": csrf(register),
+            "name": "Test person", "email": "cron@vigie.test", "password": "a-long-password", "organization": "Acme", "_csrf_token": csrf(register),
         ])
 
         // The form starts on an HTTP check, every hour for a heartbeat; CSS shows one field or the other.

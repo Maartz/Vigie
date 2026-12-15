@@ -11,7 +11,9 @@ extension Membership.Role {
         switch permission {
         case .manageMembers: self == .admin
         case .manageMonitors: self == .admin || self == .responder
-        case .receiveAlerts, .actOnIncident: self == .responder
+        case .receiveAlerts: self == .responder
+        // The escalation alerts the admins: they take the incident, or hand it on.
+        case .actOnIncident: self == .admin || self == .responder
         case .viewAudit: self == .admin || self == .observer
         }
     }

@@ -1,0 +1,57 @@
+<main class="container narrow account">
+    <div class="page-header">
+        <div>
+            <h1>Your account</h1>
+            <p>You log in as <strong><%= user.email %></strong>.</p>
+        </div>
+    </div>
+
+    <section class="card account-card" aria-labelledby="name-title">
+        <div class="account-intro">
+            <h2 id="name-title">Your name</h2>
+            <p class="muted">What your teammates see in war rooms, on the rail and in the members list. What you wrote before keeps the name you had then.</p>
+        </div>
+        <.form action="/account/name" method="post" class="form-stack">
+            <div class="field"><.input field={nameValues["name"]} label="Name" maxLength={80} attributes={["autocomplete": "name"]} /></div>
+            <div class="actions-row"><.button primary>Save name</.button></div>
+        </.form>
+    </section>
+
+    <section class="card account-card" aria-labelledby="password-title">
+        <div class="account-intro">
+            <h2 id="password-title">Password</h2>
+            <p class="muted">Changing it logs out your other sessions, and we email you that it changed.</p>
+        </div>
+        <.form action="/account/password" method="post" class="form-stack">
+            <div class="field"><.input field={passwordForm["current_password"]} label="Current password" type="password" attributes={["autocomplete": "current-password"]} /></div>
+            <div class="field"><.input field={passwordForm["password"]} label="New password" type="password" hint="At least 8 characters." minLength={8} attributes={["autocomplete": "new-password"]} /></div>
+            <div class="actions-row"><.button>Change password</.button></div>
+        </.form>
+    </section>
+
+   <section class="card account-card" id="phone" aria-labelledby="phone-title">
+        <div class="account-intro">
+            <h2 id="phone-title">Phone for on-call</h2>
+            <p class="muted">When you're on call, Vigie texts this number as soon as a monitor goes down. A code we text to it confirms it's yours.</p>
+        </div>
+        <div class="form-stack">
+            <% if let phone = user.phone { %>
+            <div class="phone-current">
+                <p><span class="mono"><%= phone %></span> <span class="pill small up"><span class="dot"></span>Confirmed</span></p>
+                <.form action="/account/phone/remove" method="post"><.button>Remove number</.button></.form>
+            </div>
+            <% } %>
+            <% if let pending { %>
+            <.form action="/account/phone/confirm" method="post" class="form-stack phone-code">
+                <p>Enter the code we texted to <strong class="mono"><%= pending.phone %></strong>. Codes expire after 10 minutes.</p>
+                <div class="field"><.input field={codeForm["code"]} label="Code" maxLength={6} attributes={["inputmode": "numeric", "autocomplete": "one-time-code"]} /></div>
+                <div class="actions-row"><.button primary>Confirm number</.button></div>
+            </.form>
+            <% } %>
+            <.form action="/account/phone" method="post" class="form-stack">
+                <div class="field"><.input field={phoneValues["phone"]} label={phoneLabel} type="tel" hint="Start with the country code, like +33 for France." attributes={["autocomplete": "tel"]} /></div>
+                <div class="actions-row"><.button primary={pending == nil}><%= sendLabel %></.button></div>
+            </.form>
+        </div>
+    </section>
+</main>

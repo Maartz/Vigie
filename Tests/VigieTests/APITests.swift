@@ -250,7 +250,7 @@ func tokensOnTheOrganizationPage() async throws {
         let rexPage = try await connect(OrganizationLive(), at: "/organization", as: acme.rex, in: acme.acme.id, repo: repo)
         #expect(await !rexPage.html.contains("API tokens"))
 
-        let page = try await connect(OrganizationLive(), at: "/organization?token", as: acme.ada, in: acme.acme.id, repo: repo)
+        let page = try await connect(OrganizationLive(), at: "/organization/tokens?token", as: acme.ada, in: acme.acme.id, repo: repo)
         #expect(await page.html.contains("New API token"))
         _ = try await page.handle(LiveEvent(name: "create-token", values: ["name": [""], "access": ["write"]]))
         #expect(await page.html.contains("Name the token after what uses it"))
@@ -268,7 +268,7 @@ func tokensOnTheOrganizationPage() async throws {
         #expect(html.contains("Never used"))
 
         let token = try #require(try await acme.tokens(acme.ada).list().first?.token)
-        let revoking = try await connect(OrganizationLive(), at: "/organization?revoke-token=\(token.id)", as: acme.ada, in: acme.acme.id, repo: repo)
+        let revoking = try await connect(OrganizationLive(), at: "/organization/tokens?revoke-token=\(token.id)", as: acme.ada, in: acme.acme.id, repo: repo)
         #expect(await revoking.html.contains("Revoke the token “Deploy”?"))
         _ = try await revoking.handle(LiveEvent(name: "revoke-token", values: [:]))
         #expect(await revoking.html.contains("The token “Deploy” no longer works."))

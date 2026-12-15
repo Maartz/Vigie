@@ -20,7 +20,7 @@ struct MonitorsContext: ResourceContext {
     }
 
     init(_ conn: Connection) async throws {
-        try await self.init(conn, monitor: conn.params["id"].flatMap(UUID.init(uuidString:)))
+        try await self.init(conn, monitor: conn.param("id", as: UUID.self))
     }
 
     init(_ conn: Connection, monitor id: UUID?) async throws {
@@ -41,9 +41,31 @@ struct MonitorsContext: ResourceContext {
 
     /// The archived monitors, the last archived first.
     func archived() async throws -> [Monitor] {
-        try await monitors.query().all()
-            .filter(\.isArchived)
-            .sorted { ($0.archivedAt ?? .distantPast) > ($1.archivedAt ?? .distantPast) }
+        try await monitors.query().where { $0.archivedAt.isNotNull() }.orderBy(\.archivedAt, .desc).orderBy(\.id, .asc).all()
+    }
+
+    func archivedCount() async throws -> Int {
+        try await monitors.query().where { $0.archivedAt.isNotNull() }.count()
+    }
+
+    /// A page of the archived monitors, the last archived first, each with who archived
+    /// it and why.
+    func archived(page number: Int) async throws -> (rows: [ArchivedMonitor], pagination: Pagination) {
+        let (archived, pagination) = try await monitors.query()
+            .where { $0.archivedAt.isNotNull() }
+            .orderBy(\.archivedAt, .desc)
+            .orderBy(\.id, .asc)
+            .paginate(number, size: Self.pageSize)
+        guard let organizationId = archived.first?.organizationId else { return ([], pagination) }
+        // Vigie writes ids in capitals; SQL, such as the demo's seed, in small letters.
+        let subjects = archived.flatMap { [$0.id.uuidString, $0.id.uuidString.lowercased()] }
+        let events = try await monitors.repo.query(AuditEvent.self)
+            .where { $0.organizationId == organizationId && $0.action == "monitor.archived" && $0.subjectId.in(subjects) }
+            .orderBy(\.id, .asc)
+            .all()
+        // The last archival of each, should one ever be recorded twice.
+        let byMonitor = Dictionary(events.map { ($0.subjectId.uppercased(), $0) }, uniquingKeysWith: { _, last in last })
+        return (archived.map { ArchivedMonitor(monitor: $0, archival: byMonitor[$0.id.uuidString]) }, pagination)
     }
 
     func get(_ id: UUID) async throws -> Monitor {
@@ -128,11 +150,18 @@ struct MonitorsContext: ResourceContext {
     /// Who archived the monitor, when, and why.
     func archival(of monitor: Monitor) async throws -> AuditEvent? {
         guard monitor.isArchived else { return nil }
-        let subject = monitor.id.uuidString
+        let subjects = [monitor.id.uuidString, monitor.id.uuidString.lowercased()]
         return try await monitors.repo.query(AuditEvent.self)
-            .where { $0.organizationId == monitor.organizationId && $0.subjectId == subject && $0.action == "monitor.archived" }
+            .where { $0.organizationId == monitor.organizationId && $0.subjectId.in(subjects) && $0.action == "monitor.archived" }
             .orderBy(\.id, .desc)
             .first()
+    }
+
+    /// Who has an incident: "You", their email, or nil while nobody took it.
+    func owner(of incident: Incident?) async throws -> String? {
+        guard let id = incident?.assigneeId else { return nil }
+        if id == member?.user.id { return "You" }
+        return try await monitors.repo.get(User.self, id: id)?.displayName
     }
 
     func incidents(of monitor: Monitor, limit: Int = 10) async throws -> [Incident] {
@@ -184,34 +213,99 @@ struct MonitorsContext: ResourceContext {
         return (monitors, pagination)
     }
 
-    /// How many monitors a page of the list shows.
+    /// How many up monitors a page of the list shows.
     static let pageSize = 25
+    /// How many up monitors stay in sight while the others fold.
+    static let foldedUp = 3
 
-    /// A page of the monitors Vigie checks, with their checks since `date`: those down
-    /// first, then those in maintenance, then the others as they were added.
-    func page(_ number: Int, since date: Date, size: Int = Self.pageSize) async throws -> (monitors: [MonitorHistory], pagination: Pagination) {
-        let (monitors, pagination) = try await self.monitors.query()
-            .where { $0.archivedAt.isNull() }
-            .orderBy(sql: { "CASE \($0.lastStatus) WHEN 'down' THEN 0 WHEN 'maintenance' THEN 1 ELSE 2 END" })
-            .orderBy(\.createdAt, .asc)
-            .orderBy(\.name, .asc)
-            .paginate(number, size: size)
-        return (try await histories(of: monitors, since: date), pagination)
+    /// The list, by state, with each monitor's checks since `date`: all those down, in
+    /// maintenance and not checked yet, then a page of those up, by name. While something
+    /// is down and `foldUp`, only the up monitors that failed most recently show, unless
+    /// they all fit or the reader refined the list. A filter's search and kind narrow every
+    /// group, and its order sorts each; its state is for the page to show.
+    func board(matching filter: MonitorFilter = MonitorFilter(), upPage number: Int, foldUp: Bool, since date: Date) async throws -> MonitorBoard {
+        let all = monitors.query().where { $0.archivedAt.isNull() }
+        var watched = all
+        if !filter.search.isEmpty {
+            let search = filter.search
+            watched = watched.where { $0.name.iContains(search) || $0.url.iContains(search) }
+        }
+        if let kind = filter.kind {
+            watched = watched.where { $0.kind == kind }
+        }
+        let downQuery = watched.where { $0.lastStatus == "down" }
+        let down = try await filter.sort == .urgency
+            ? downQuery.orderBy(\.createdAt, .asc).orderBy(\.name, .asc).all()
+            : Self.ordered(downQuery, by: filter.sort).all()
+        let maintenance = try await Self.ordered(watched.where { $0.lastStatus == Check.maintenance }, by: filter.sort).all()
+        let pending = try await Self.ordered(watched.where { $0.lastStatus.isNull() }, by: filter.sort).all()
+        let upQuery = watched.where { $0.lastStatus == "up" }
+
+        var board = MonitorBoard()
+        board.upCount = try await upQuery.count()
+        board.folded = foldUp && !filter.isRefined && !down.isEmpty && board.upCount > Self.foldedUp
+        var up: [Monitor] = []
+        if board.folded {
+            up = try await failedLast(upQuery, since: date)
+        } else {
+            (up, board.upPagination) = try await Self.ordered(upQuery, by: filter.sort).paginate(number, size: Self.pageSize)
+        }
+
+        let histories = try await histories(of: down + maintenance + pending + up, since: date)
+        board.down = Array(histories[..<down.count])
+        board.maintenance = Array(histories[down.count ..< down.count + maintenance.count])
+        board.pending = Array(histories[(down.count + maintenance.count) ..< (down.count + maintenance.count + pending.count)])
+        board.up = Array(histories.suffix(up.count))
+
+        if !maintenance.isEmpty {
+            let now = Date.now
+            let windows = try await monitors.repo.query(MaintenanceWindow.self)
+                .where { $0.monitorId.in(maintenance.map(\.id)) && $0.startsAt <= now && $0.endsAt > now }
+                .all()
+            for window in windows {
+                board.maintenanceEnds[window.monitorId] = max(board.maintenanceEnds[window.monitorId] ?? window.endsAt, window.endsAt)
+            }
+        }
+        let latencies = try await upQuery.select { $0.lastLatencyMs }.all().compactMap(\.self).sorted()
+        board.medianLatency = latencies.isEmpty ? nil : latencies[latencies.count / 2]
+        board.fleetTotal = filter.narrows ? try await all.count() : board.total
+        return board
     }
 
-    /// The list's header, whatever its page: how many monitors, how many in each state,
-    /// and those down with their checks since `date`.
-    func summary(since date: Date) async throws -> MonitorSummary {
-        let checked = self.monitors.query().where { $0.archivedAt.isNull() }
-        // In the list's order, which puts them first.
-        let down = try await checked.where { $0.lastStatus == "down" }.orderBy(\.createdAt, .asc).orderBy(\.name, .asc).all()
-        return try await MonitorSummary(
-            total: checked.count(),
-            up: checked.where { $0.lastStatus == "up" }.count(),
-            maintenance: checked.where { $0.lastStatus == Check.maintenance }.count(),
-            pending: checked.where { $0.lastStatus.isNull() }.count(),
-            down: histories(of: down, since: date)
-        )
+    /// A group's monitors in the reader's order; ties go by name.
+    private static func ordered(_ query: Query<Monitor>, by sort: MonitorFilter.Sort) -> Query<Monitor> {
+        switch sort {
+        case .urgency, .name:
+            query.orderBy(\.name, .asc).orderBy(\.id, .asc)
+        case .slowest:
+            // Those that never answered last.
+            query.orderBy(sql: { "\($0.lastLatencyMs) IS NULL" }).orderBy(\.lastLatencyMs, .desc).orderBy(\.name, .asc).orderBy(\.id, .asc)
+        case .newest:
+            query.orderBy(\.createdAt, .desc).orderBy(\.id, .asc)
+        }
+    }
+
+    /// The up monitors whose last failure is the most recent, then the others by name.
+    private func failedLast(_ upQuery: Query<Monitor>, since date: Date) async throws -> [Monitor] {
+        let ids = try await upQuery.select(\.id).all()
+        guard !ids.isEmpty else { return [] }
+        let failures = try await monitors.repo.query(Check.self)
+            .where { $0.monitorId.in(ids) && $0.status == "down" && $0.createdAt >= date }
+            .orderBy(\.createdAt, .desc)
+            .limit(500)
+            .all()
+        var chosen: [UUID] = []
+        for check in failures where !chosen.contains(check.monitorId) {
+            chosen.append(check.monitorId)
+            if chosen.count == Self.foldedUp { break }
+        }
+        var shown = try await upQuery.where { $0.id.in(chosen) }.all()
+            .sorted { (chosen.firstIndex(of: $0.id) ?? 0) < (chosen.firstIndex(of: $1.id) ?? 0) }
+        if shown.count < Self.foldedUp {
+            let others = try await upQuery.orderBy(\.name, .asc).limit(Self.foldedUp + chosen.count).all()
+            shown += others.filter { !chosen.contains($0.id) }.prefix(Self.foldedUp - shown.count)
+        }
+        return shown
     }
 
     private func histories(of monitors: [Monitor], since date: Date) async throws -> [MonitorHistory] {
@@ -240,7 +334,9 @@ struct MonitorsContext: ResourceContext {
 }
 
 extension Monitor {
-    static let editable = Permitted<Monitor>(\.name, \.url, \.webhookUrl, \.kind, \.periodMinutes)
+    static let editable = Permitted<Monitor>(\.name, \.url, \.webhookUrl, \.kind, \.periodMinutes, \.onStatusPage, \.publicName)
+
+    static let publicNameLimit = 80
 
     static let periods = [1, 5, 15, 30, 60, 360, 720, 1440]
     static let kind = ["http", "heartbeat"]
@@ -254,6 +350,9 @@ extension Monitor {
         return try await changes.trimmingWhitespace().validated(using: [
             .required(\.name),
             .inclusion(\.kind, in: kind),
+            .custom(\.publicName) { name in
+                (name?.count ?? 0) > publicNameLimit ? "Keep the public name under \(publicNameLimit) characters" : nil
+            },
         ]
             + target + [
                 .custom(\.webhookUrl) { url in
@@ -268,13 +367,39 @@ extension Monitor {
 }
 
 /// The monitors list's header.
-struct MonitorSummary: Sendable {
-    var total = 0
-    var up = 0
-    var maintenance = 0
-    /// Never checked yet.
-    var pending = 0
+/// The monitors list, by state.
+struct MonitorBoard: Sendable {
     var down: [MonitorHistory] = []
+    var maintenance: [MonitorHistory] = []
+    /// Never checked yet.
+    var pending: [MonitorHistory] = []
+    /// The up monitors in sight: a page of them, or, folded, those that failed last.
+    var up: [MonitorHistory] = []
+    var upCount = 0
+    /// Every monitor Vigie checks, matching the filter or not.
+    var fleetTotal = 0
+    /// While something is down, the up monitors fold behind "N more up".
+    var folded = false
+    /// The page of up monitors, when they don't fold.
+    var upPagination = Pagination(size: MonitorsContext.pageSize)
+    /// When each monitor's maintenance window ends.
+    var maintenanceEnds: [UUID: Date] = [:]
+    /// The up monitors' median latency, in milliseconds.
+    var medianLatency: Int?
+
+    var total: Int {
+        down.count + maintenance.count + pending.count + upCount
+    }
+
+    var rows: [MonitorHistory] {
+        down + maintenance + pending + up
+    }
+}
+
+/// An archived monitor, with the audit event of its archival: who, when and why.
+struct ArchivedMonitor: Sendable {
+    let monitor: Monitor
+    let archival: AuditEvent?
 }
 
 struct MonitorHistory: Sendable {

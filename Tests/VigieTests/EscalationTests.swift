@@ -94,7 +94,7 @@ func unclaimedIncidentEscalates() async throws {
         // The room says it, and stops announcing it.
         let room = try await outage.room(as: outage.rex)
         #expect(await room.html.contains("Nobody took the incident within 15 min. Vigie alerts the admins."))
-        #expect(await room.html.contains("entry vigie escalated"))
+        #expect(await room.html.contains("tl-item escalated"))
         #expect(await !room.html.contains("Vigie alerts the admins at"))
 
         // Once per incident.
@@ -111,7 +111,7 @@ func takenOrOffDoesntEscalate() async throws {
         let rex = try #require(try await Member.of(outage.rex, in: outage.acme.id, repo: repo))
         try await IncidentsContext(member: rex, repo: repo).take(outage.incident.id)
         #expect(try await outage.escalate(at: outage.after(20), mailer: mailer) == .notNeeded)
-        #expect(try await outage.room(as: outage.rex).html.contains(#"<dt>Who has it</dt><dd class="">You"#))
+        #expect(try await outage.room(as: outage.rex).html.contains(/class="who-big"><span class="av" aria-hidden="true">[A-Z?]+<\/span><span><span class="addr" title="You">You</))
 
         let ada = try #require(try await Member.of(outage.ada, in: outage.acme.id, repo: repo))
         let blog = try await makeMonitor("Blog", for: outage.ada, in: repo)
@@ -172,7 +172,7 @@ func adminsSetTheDelay() async throws {
         }
 
         // A responder reads the rule, without the control or the modal.
-        let responder = try await open("/organization?escalation", as: outage.rex)
+        let responder = try await open("/organization/escalation?escalation", as: outage.rex)
         #expect(await responder.html.contains("within 15 minutes of its opening"))
         #expect(await !responder.html.contains("Alert the admins after"))
         let rex = try #require(try await Member.of(outage.rex, in: outage.acme.id, repo: repo))
@@ -180,12 +180,12 @@ func adminsSetTheDelay() async throws {
             try await OrganizationsContext(repo: repo).setEscalation(outage.acme.id, to: 5, by: rex, jobs: nil)
         }
 
-        let admin = try await open("/organization?escalation", as: outage.ada)
+        let admin = try await open("/organization/escalation?escalation", as: outage.ada)
         #expect(await admin.html.contains("Alert the admins after"))
         _ = try await admin.handle(LiveEvent(name: "escalation", values: ["minutes": ["7"]]))
         #expect(await admin.html.contains("Choose one of the delays"))
         let saved = try await admin.handle(LiveEvent(name: "escalation", values: ["minutes": ["30"]]))
-        #expect(saved.navigation == LiveNavigation(kind: .patch, url: "/organization"))
+        #expect(saved.navigation == LiveNavigation(kind: .patch, url: "/organization/escalation"))
         #expect(await admin.html.contains("within 30 minutes of its opening"))
         #expect(try await repo.get(Organization.self, id: outage.acme.id)?.escalationMinutes == 30)
 
@@ -194,7 +194,7 @@ func adminsSetTheDelay() async throws {
             .orderBy(\.id, .asc).all()
         #expect(changes.map(\.details) == [#"{"escalation":"15 min → 30 min"}"#])
 
-        let off = try await open("/organization?escalation", as: outage.ada)
+        let off = try await open("/organization/escalation?escalation", as: outage.ada)
         _ = try await off.handle(LiveEvent(name: "escalation", values: ["minutes": ["off"]]))
         #expect(await off.html.contains("Off: Vigie never alerts the admins"))
 
@@ -209,5 +209,36 @@ func adminsSetTheDelay() async throws {
         #expect(try await repo.query(AuditEvent.self)
             .where { $0.organizationId == outage.acme.id && $0.action == "organization.escalation_changed" }
             .all().count == 3)
+    }
+}
+
+@Test("An incident whose escalation job never ran still escalates, at the next minute's sweep")
+func sweepCatchesLostEscalations() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let outage = try await Outage(repo)
+        let mailer = TestDelivery()
+        // Before the shortest delay, the sweep doesn't even look at it.
+        #expect(try await Escalation.overdue(now: outage.after(4), repo: repo).isEmpty)
+        // Past 5 minutes it looks, but 15 haven't passed.
+        #expect(try await Escalation.overdue(now: outage.after(10), repo: repo) == [outage.incident.id])
+        #expect(try await Escalation.sweep(now: outage.after(10), repo: repo, mailer: mailer, jobs: nil).isEmpty)
+        #expect(await mailer.sentEmails.isEmpty)
+
+        // The job was lost: the sweep alerts the admins, once.
+        #expect(try await Escalation.sweep(now: outage.after(16), repo: repo, mailer: mailer, jobs: nil) == [outage.incident.id])
+        #expect(await mailer.sentEmails.map(\.to) == ["ada@vigie.test"])
+        #expect(try await Escalation.overdue(now: outage.after(17), repo: repo).isEmpty)
+        #expect(try await Escalation.sweep(now: outage.after(17), repo: repo, mailer: mailer, jobs: nil).isEmpty)
+        #expect(await mailer.sentEmails.count == 1)
+    }
+}
+
+@Test("The sweep leaves alone an incident someone took")
+func sweepSkipsTakenIncidents() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let outage = try await Outage(repo)
+        try await IncidentsContext(member: #require(try await Member.of(outage.rex, in: outage.acme.id, repo: repo)), repo: repo)
+            .take(outage.incident.id)
+        #expect(try await Escalation.overdue(now: outage.after(20), repo: repo).isEmpty)
     }
 }

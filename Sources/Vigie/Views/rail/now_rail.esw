@@ -1,6 +1,6 @@
 <% if rail.tickets.isEmpty { %>
 <div class="rail calm" id="now-rail" role="region" aria-label="Now">
-    <p class="rail-count"><span class="g up" aria-hidden="true"></span><span class="n">All up</span></p>
+    <p class="rail-count"><span class="<%= calmGlyph %>" aria-hidden="true"></span><span class="n"><%= calmLabel %></span></p>
     <p class="calm-text"><%= calmText %></p>
     <div class="rail-live"><span class="live"><span class="g up sm" aria-hidden="true"></span><span data-live>Live</span></span><time data-utc><%= utcNow %> UTC</time></div>
 </div>
@@ -8,13 +8,13 @@
 <div class="rail trouble" id="now-rail" role="region" aria-label="Now">
     <a class="rail-count" href="/monitors">
         <span class="n"><span class="g down" aria-hidden="true"></span><%= rail.tickets.count %> down</span>
-        <% if rail.unowned > 0 { %><span class="sub"><span class="fz" aria-hidden="true"></span><%= rail.unowned %> nobody has</span><% } %>
+        <% if rail.unowned > 0 { %><span class="sub"><span class="fz" aria-hidden="true"></span><%= rail.unowned %> not taken yet</span><% } %>
     </a>
     <ul class="tickets">
         <% for ticket in shown { %>
         <li class="<%= ticketClass(ticket) %>">
             <a class="t-link" id="rail-<%= ticket.incident.id %>" href="/incidents/<%= ticket.incident.id %>" aria-current="<%= current(ticket) %>"><span class="g down sm" aria-hidden="true"></span><span class="tn"><%= ticket.monitor.name %></span></a>
-            <time class="t-clock" datetime="<%= iso(ticket.incident.startedAt) %>" data-since="<%= ms(ticket.incident.startedAt) %>"><%= clock(ticket) %></time>
+            <span class="t-clock" title="Down since <%= utc(ticket.incident.startedAt) %> UTC"><span class="t-clock-label">down</span> <time datetime="<%= iso(ticket.incident.startedAt) %>" data-since="<%= ms(ticket.incident.startedAt) %>"><%= clock(ticket) %></time></span>
             <span class="t-why"><%= why(ticket) %></span>
             <span class="t-who">
                 <% if let assignee = ticket.assignee { %>

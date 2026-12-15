@@ -1217,7 +1217,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
 - **Pistes :** des plugs de navigateur par scope (`scope("/", through: browserPlugs())`
   documenté et soutenu), ou un `except:` qui accepte un préfixe ou un motif de route
   comme `/ping/:token`.
-- **Statut : noté pour la version d'après** (après swift-roost 3.6.0), pas encore commencé.
+- **Statut : publié dans swift-roost 4.0.0** (pipelines par scope).
 
 ## 48. Pas de composant `select` pour les formulaires
 
@@ -1229,7 +1229,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   options={[{"HTTP check", "http"}]} />` dans les core components générés.
 - **Pistes :** un `<.select field= options= prompt= />` dans `FormComponents`, ou rendre
   `FieldPresentation` public pour qu'une app écrive ses propres champs.
-- **Statut : noté pour la version d'après** (après swift-roost 3.6.0), pas encore commencé.
+- **Statut : publié dans swift-roost 4.0.0** (`<.select>`).
 
 ## 49. Ajouter à `Permitted` un champ non optionnel casse tous les formulaires qui ne l'envoient pas
 
@@ -1244,7 +1244,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
 - **Pistes :** dans un formulaire, traiter un champ absent comme non modifié et laisser
   `required` trancher, ou laisser la valeur par défaut du modèle s'appliquer à la
   création.
-- **Statut : noté pour la version d'après** (après swift-roost 3.6.0), pas encore commencé.
+- **Statut : publié dans swift-roost 4.0.0** (`Permitted` partiel, avec `.partial`).
 
 ## 50. Le protocole `Channel` de Roost entre en conflit avec celui de SwiftNIO
 
@@ -1259,7 +1259,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   les bibliothèques réseau.
 - **Pistes :** un nom moins générique (`RoostChannel`, `LiveChannel`), ou le documenter
   dans le guide des channels.
-- **Statut : signalé pour la version d'après** (après swift-roost 3.6.0).
+- **Statut : publié dans swift-roost 4.0.0** (`RoostChannel`).
 
 ## 51. Une colonne enum dans un `@Schema` exige une valeur par défaut inventée
 
@@ -1274,7 +1274,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   ne l'a pas fixé, et `validate_required` le signale.
 - **Pistes :** que la macro utilise la valeur par défaut déclarée, ou à défaut le premier
   cas de `CaseIterable`, ou rende le modèle vide impossible à insérer sans ce champ.
-- **Statut : à signaler.**
+- **Statut : corrigé sur `main` de Spectro, pas encore publié.** `@Column(required: true)` laisse un enum optionnel non fixé, et l'écriture le refuse s'il manque.
 
 ## 52. Le `topics` d'une page live est synchrone et ne voit ni l'état ni la base
 
@@ -1287,7 +1287,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
 - **Attendu :** dans Phoenix, `mount` s'abonne lui-même (`PubSub.subscribe` quand
   `connected?(socket)`), avec tout ce qu'il vient de charger.
 - **Pistes :** un `topics` asynchrone qui reçoit l'état, ou un abonnement depuis `mount`.
-- **Statut : à signaler.**
+- **Statut : publié dans swift-roost 4.1.0** : `topics` est asynchrone et part de l'état de `mount` (connected mount).
 
 ## 53. `LiveError.unauthorized` dans `mount` donne un 500 au premier affichage
 
@@ -1300,7 +1300,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   porte son statut (`plug_status`).
 - **Pistes :** faire de `LiveError` un `HTTPErrorConvertible` avec la table de
   `LiveRoute.failure`.
-- **Statut : à signaler.**
+- **Statut : publié dans swift-roost 4.1.0** : le premier rendu live donne 403 pour `unauthorized` et 404 pour `notFound`.
 
 ## 54. RoostTest ne sait pas envoyer un événement à une page live
 
@@ -1436,7 +1436,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
 - **Attendu :** que `TestApp` exécute le producteur et rende le corps entier. Une réponse
   finie se lit comme une réponse en mémoire, comme `Phoenix.ConnTest` le fait pour
   `send_chunked`.
-- **Statut : à signaler.**
+- **Statut : en cours (Roost 4.3).**
 
 ## 64. Pas d'aide pour faire télécharger un fichier
 
@@ -1448,7 +1448,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
 - **Attendu :** un équivalent de `send_download/3` de Phoenix, qui pose l'en-tête et
   encode le nom (RFC 6266, `filename*=UTF-8''…`). Il pourrait aussi accepter un
   producteur pour les gros fichiers.
-- **Statut : à signaler.**
+- **Statut : en cours (Roost 4.3).**
 
 ## 65. `conn.jobs` plante l'app quand il n'y a pas de file
 
@@ -1459,7 +1459,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   `conn[JobQueueKey.self]`, qui est optionnel.
 - **Attendu :** un accesseur optionnel documenté, ou une erreur qu'on peut attraper
   plutôt qu'un plantage.
-- **Statut : à signaler.**
+- **Statut : en cours (Roost 4.3).**
 
 ## 66. Rien pour faire passer le temps sur un job différé
 
@@ -1522,7 +1522,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   libre. Vigie se contente du lien dans le texte.
 - **Attendu :** `headers: [String: String]` sur `Email`, que les adaptateurs SMTP et
   Mailpit transmettent, comme `Swoosh.Email.header/3`.
-- **Statut : à signaler.**
+- **Statut : en cours (Roost 4.3).**
 
 ## 70. `browserPlugs()` ne laisse pas de place à une API
 
@@ -1538,7 +1538,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
 - **Attendu :** `browserPlugs(except: ["/api/"])` par préfixe. Ou bien que `roost new`
   mette le CSRF dans un pipeline `:browser` sur les scopes, comme Phoenix (`pipe_through
   :browser` d'un côté, `:api` de l'autre).
-- **Statut : à signaler.**
+- **Statut : en cours (Roost 4.3).**
 
 ## 71. Les erreurs d'une API sortent en HTML ou sans message
 
@@ -1559,7 +1559,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
 - **Attendu :** une façon de dire « ce scope parle JSON », comme `plug :accepts,
   ["json"]` dans Phoenix, qui fixe le format des erreurs et du 404 du routeur. Et un
   moyen de marquer le message d'une erreur comme destiné au client.
-- **Statut : à signaler.**
+- **Statut : en cours (Roost 4.3).**
 
 ## 72. Le JSON d'une API perd ses clés vides et coupe mal les chiffres
 
@@ -1577,7 +1577,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   les dates en ISO 8601 et les `nil` écrits `null`, pour qu'une API Roost ait des clés
   stables sans réglage. Ce n'est pas un bug de Roost : c'est un réglage que chaque API
   refait.
-- **Statut : à signaler.**
+- **Statut : en cours (Roost 4.3).**
 
 ## 73. Un hook ne peut pas retenir un lien `esw-patch`
 
@@ -1644,7 +1644,8 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   test, et Swift Testing lance les tests en parallèle. La suite dépasse les 100
   connexions par défaut de PostgreSQL : 5 à 10 tests pris au hasard échouent sur
   « sorry, too many clients already ». Relancés seuls, ils passent.
-- **Contourné :** relancer les tests en échec.
+- **Contourné :** relancer les tests en échec, ou toute la suite avec
+  `swift test --no-parallel` (155 tests en 97 s, le 14/12).
 - **Attendu :** un pool partagé par la suite (le bac à sable par transaction isole déjà
   les tests), ou un plafond de connexions en test. Au minimum, un message qui dit
   d'augmenter `max_connections` ou de limiter le parallélisme.
@@ -1681,6 +1682,128 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   l'envoyer.
 - **Attendu :** que `wireBytes` découpe `data` en autant de lignes `data:` qu'il a de
   lignes, comme le veut la spec. Le navigateur les recolle avec des `\n`.
+- **Statut : publié dans Nexus 3.5.1** : les deux API SSE gardent les lignes de `data` (LF, CRLF ou CR).
+
+## 80. Un test ne peut pas écouter les événements d'une page live
+
+- **Vu (14/12, liste des moniteurs) :** quand Vigie alerte les admins, la liste doit
+  se relire pour dire « Admins alerted ». Le test veut vérifier que l'escalade envoie
+  bien un `MonitorEvent` sur `monitors:<org>`. Mais `PubSub.broadcast(_:to:)` ne
+  publie pas sur ce sujet : il publie sur un sujet unique et interne, `roost.live`,
+  avec le vrai sujet dans la charge. `subscribe("monitors:<org>")` ne reçoit donc
+  rien, sans erreur.
+- **Contourné :** le test s'abonne à `"roost.live"` écrit en dur et filtre sur
+  `payload["topic"]`.
+- **Attendu :** que `subscribe` reçoive aussi les diffusions typées de son sujet, ou
+  un `subscribe(_:as: MonitorEvent.self)` public qui les décode.
+- **Statut : à signaler.**
+
+## 81. Une base de démo ne peut pas passer par le code de l'app
+
+- **Vu (14/12, démo pour le README) :** il fallait une commande qui remplisse une base
+  réaliste : des gens, des monitors, un mois d'incidents. Deux voies, bouchées toutes
+  les deux :
+  - les seeds de Roost (`Seeds/dev.sql`, que lance `roost db setup`) sont du SQL brut.
+    Ils ne passent ni par les contextes, ni par les jobs, ni par `Auth.hashPassword` ;
+  - une app ne peut pas ajouter sa propre commande. `RoostApp.main()` ne connaît que
+    `migrate`, `db` et `routes`, et une app qui redéfinit `main()` ne peut plus appeler
+    celui de Roost.
+- **Contourné :** `Seeds/dev.sql`, écrit par `scripts/demo_seed.py`. Le hash du mot de passe de démo
+  a été calculé une fois et collé dans le fichier. `DemoSeedTests` charge le fichier dans
+  la base de test, se connecte avec ce mot de passe et ouvre chaque page, pour que le
+  seed suive le schéma. Comme le SQL ne pousse aucun job, l'escalade de l'incident de
+  démo n'aurait jamais eu lieu. Ce trou a révélé un vrai défaut : rien ne rattrapait un
+  job d'escalade perdu. Vigie a maintenant un balayage chaque minute
+  (`EscalateOverdueIncidentsJob`).
+- **Attendu :** dans Phoenix, `priv/repo/seeds.exs` est un script Elixir lancé par
+  `mix run`, qui appelle les contextes de l'app. Pour Roost, un seed en Swift
+  (`func seed(_ repo: any Repo, env: Environment)` sur `RoostApp`, lancé par
+  `roost db seed`), ou des commandes déclarées par l'app (`var commands`).
+- **Statut : à signaler.**
+
+## 82. Dans un `.esw`, `<%= %>` dans l'attribut d'un composant n'est pas interpolé
+
+- **Vu (14/12, mot de passe oublié) :** le formulaire du nouveau mot de passe poste vers
+  `/auth/reset/<token>`. Écrit `<.form action="/auth/reset/<%= token %>" …>`, il compile ;
+  c'est au rendu que la page échoue, avec « Form actions must be relative URLs… » :
+  le composant a reçu le texte `<%= token %>` tel quel.
+- **Contourné :** `action={"/auth/reset/\(token)"}`, la seule forme qu'un attribut de
+  composant comprend.
+- **Attendu :** une erreur à la compilation du template (« use {expr} in a component
+  attribute »), ou l'interpolation, comme dans un attribut HTML ordinaire du même fichier.
+- **Statut : à signaler.**
+
+## 83. Une case à cocher ne passe pas par un événement live
+
+- **Vu (14/12, status page) :** « Show on the status page » est un booléen. La case à
+  cocher n'envoie rien quand elle est décochée, et FRICTIONS #49 veut que chaque champ
+  permis arrive. Le remède HTML habituel, un `hidden` du même nom avant la case, envoie
+  deux valeurs quand elle est cochée. Or un événement live donne `[String: [String]]`,
+  et les pages lisent `compactMapValues(\.first)` : la valeur du `hidden` gagne, la case
+  ne coche jamais rien.
+- **Contourné :** deux boutons radio, « Show it » et « Keep it internal », et une colonne
+  `on_status_page` nullable (`nil` vaut « affiché »), pour qu'un formulaire qui l'omet ne
+  change rien.
+- **Attendu :** que `FormValues` décode un `Bool` depuis `["false", "true"]` en prenant la
+  dernière valeur, comme Phoenix (`checkbox/3` émet le `hidden` puis la case, et Plug
+  garde la dernière), ou un composant `<.checkbox>` qui s'en charge.
+- **Statut : en cours (Roost 4.3).**
+
+## 84. Pas de recherche texte sur une colonne nullable
+
+- **Vu (15/12, recherche dans le journal d'audit) :** Spectro offre `iContains`,
+  `ilike` et leurs cousins sur `QueryField<String>` seulement. La raison d'un événement
+  (`reason: String?`) et le nom public d'un moniteur (`publicName: String?`) n'ont pas
+  ces méthodes, et il n'existe pas de `where(sql:)` pour écrire `reason ILIKE ?`
+  soi-même : `QueryCondition` n'a pas d'initialiseur public. `orderBy(sql:)` existe, lui.
+- **Contourné :** la recherche du journal lit l'auteur, l'action et les détails, pas la
+  raison ; celle des moniteurs lit le nom et l'adresse, pas le nom public. La page le dit
+  (« not the reasons given »).
+- **Attendu :** les mêmes méthodes sur `QueryField<String?>` (un `NULL` ne correspond
+  jamais, comme en SQL), ou un `where(sql:)` lié comme `orderBy(sql:)`.
+- **Statut : à signaler.**
+
+## 85. Construire une URL que `LiveLocation` relit à l'identique
+
+- **Vu (15/12, filtres dans l'URL) :** la liste des moniteurs met sa recherche dans
+  `?q=`. `URLComponents` encode les espaces mais laisse le `+` tel quel ; or
+  `LiveLocation` lit un `+` comme une espace, à la manière des formulaires. Une
+  recherche « a+b » revenait en « a b » après un `LiveNavigation.patch`.
+- **Contourné :** un petit `URLQuery` dans Vigie, qui encode tout sauf les caractères
+  non réservés (`A-Z a-z 0-9 - . _ ~`).
+- **Attendu :** un constructeur d'URL dans Roost qui s'accorde avec `LiveLocation`
+  (`LiveLocation(path:query:)`, ou `Roost.path("/monitors", query: [...])`), comme le
+  `~p"/monitors?#{params}"` de Phoenix qui encode les paramètres.
+- **Statut : à signaler.**
+
+## 86. Impossible de tester une route absente en production avec `TestApp`
+
+- **Vu (15/12, page `/dev/texts`) :** la page des SMS simulés n'existe pas en production,
+  grâce à un `if Roost.env != .prod` dans `appRoutes()`. Pour vérifier qu'elle renvoie 404
+  en production, le réflexe est de lancer `TestApp` sous `Roost.$environmentOverride`
+  fixé à `.prod`. Mais `TestApp` force `.test` à son initialisation : la page répond 200
+  et le test ne prouve rien.
+- **Contourné :** le test construit `appRoutes()` sous `environmentOverride(.prod)` et
+  vérifie qu'aucun `Route.path` ne commence par `/dev/`. Il teste la table des routes, pas
+  une vraie requête.
+- **Attendu :** un `TestApp(environment: .prod)` qui garde l'environnement demandé, ou que
+  `TestApp` respecte un `environmentOverride` déjà fixé.
+- **Statut : en cours (Roost 4.3).**
+
+## 87. `rateLimit` répond à un formulaire HTML par une page de texte brut
+
+- **Vu (15/12, `POST /account/phone`) :** l'envoi d'un code par SMS est limité à 5 par
+  heure et par compte avec `rateLimit(max:windowSeconds:by: .custom { … })`, posé sur la
+  seule route par un `scope`. Au sixième envoi, le navigateur affiche une page blanche
+  avec « Too many codes. Try again in an hour. » en texte brut : pas de layout, pas de
+  flash, pas de retour au formulaire. Hors JSON, `RateLimitPlug` ne fait que
+  `responseBody = .string(message)` puis arrête la requête.
+- **Contourné :** rien. Le test vérifie le 429 et le message. Pour un formulaire, il
+  faudrait réécrire la limite à la main dans le contrôleur.
+- **Attendu :** un moyen de choisir la réponse au refus, par exemple
+  `rateLimit(…, onLimit: { conn, retryAfter in conn.putFlash(.error, …).redirect(to: …) })`,
+  ou par défaut une page d'erreur rendue dans le layout de l'app, comme les autres
+  erreurs HTTP.
 - **Statut : à signaler.**
 
 ## 23. Pas d'équivalent des routes vérifiées (`~p`)

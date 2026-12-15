@@ -76,7 +76,7 @@ func sessionKeepsTheOrganization() async throws {
         let ada = app.browser()
         let form = try await ada.get("/auth/register")
         _ = try await ada.post("/auth/register", form: [
-            "email": "ada@vigie.test", "password": "a-long-password", "organization": "Acme", "_csrf_token": csrf(form),
+            "name": "Test person", "email": "ada@vigie.test", "password": "a-long-password", "organization": "Acme", "_csrf_token": csrf(form),
         ])
         let owner = try #require(try await repo.query(User.self).where { $0.email == "ada@vigie.test" }.first())
         let acme = try await organization(of: owner, in: repo)

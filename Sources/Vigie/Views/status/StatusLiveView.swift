@@ -23,7 +23,7 @@ struct StatusLiveView {
     }
 
     func incidentTitle(_ item: StatusPage.PublicIncident) -> String {
-        "\(item.monitor.name) incident"
+        "\(item.monitor.publicTitle) incident"
     }
 
     /// "Started 2026-12-14 09:33 UTC", or when it was resolved.
@@ -111,11 +111,11 @@ struct StatusLiveView {
         }
         var sentences: [String] = []
         if !down.isEmpty {
-            sentences.append(down.count == 1 ? "\(down[0].monitor.name) is down." : "\(down.count) services are down.")
+            sentences.append(down.count == 1 ? "\(down[0].monitor.publicTitle) is down." : "\(down.count) services are down.")
         }
         if !inMaintenance.isEmpty {
             sentences.append(inMaintenance.count == 1
-                ? "\(inMaintenance[0].monitor.name) is in scheduled maintenance."
+                ? "\(inMaintenance[0].monitor.publicTitle) is in scheduled maintenance."
                 : "\(inMaintenance.count) services are in scheduled maintenance.")
         }
         if sentences.isEmpty {

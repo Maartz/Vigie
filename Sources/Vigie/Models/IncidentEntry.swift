@@ -18,6 +18,8 @@ struct IncidentEntry {
         /// A responder told the outside, on the status page: the body is the stage's name
         /// and the message.
         case published
+        /// A member gave the incident to another: the body is who got it.
+        case handedOver = "handed_over"
     }
 
     @ID var id: Int
@@ -28,6 +30,8 @@ struct IncidentEntry {
     /// nil for Vigie.
     @Column var authorId: UUID?
     @Column var authorEmail: String
+    /// The author's name when they wrote it; nil for Vigie and for those who gave none.
+    @Column var authorName: String?
     /// The author's role when they wrote it; nil for Vigie.
     @Column var authorRole: Membership.Role?
     @Column var authorExternal: Bool
@@ -35,5 +39,14 @@ struct IncidentEntry {
 
     var byVigie: Bool {
         authorId == nil
+    }
+
+    /// The author's name, or their email; "Vigie" for Vigie.
+    var authorDisplay: String {
+        authorName ?? authorEmail
+    }
+
+    var authorInitials: String {
+        authorName?.nameInitials ?? authorEmail.initials
     }
 }

@@ -43,9 +43,12 @@ struct StatusPage: Sendable {
         guard let organization = try await repo.get(Organization.self, id: organizationId) else {
             throw NexusHTTPError(.notFound, message: "No status page here")
         }
-        let history = try await MonitorsContext(repo: repo, organizationId: organizationId).history(since: now.addingTimeInterval(-3600))
+        // Only the monitors the team shows: the others are its own business.
+        let history = try await MonitorsContext(repo: repo, organizationId: organizationId)
+            .history(since: now.addingTimeInterval(-3600))
+            .filter(\.monitor.isPublic)
         // Archived monitors too: their incidents stay on the page for a while.
-        let monitors = try await repo.query(Monitor.self).where { $0.organizationId == organizationId }.all()
+        let monitors = try await repo.query(Monitor.self).where { $0.organizationId == organizationId }.all().filter(\.isPublic)
         let ids = monitors.map(\.id)
         guard !ids.isEmpty else { return StatusPage(organization: organization, monitors: history, ongoing: [], past: []) }
 
@@ -194,7 +197,7 @@ struct StatusPage: Sendable {
         else { return }
         let page = (try? Roost.url("/status/\(organization.id)")) ?? "/status/\(organization.id)"
         try await mailer.deliver(Email(
-            to: subscriber.email, from: sender(organization), subject: "[\(organization.name)] \(update.stage.name): \(monitor.name)",
+            to: subscriber.email, from: sender(organization), subject: "[\(organization.name)] \(update.stage.name): \(monitor.publicTitle)",
             body: """
             \(update.message)
 

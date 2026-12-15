@@ -33,13 +33,23 @@ function markHere(element) {
   }
 }
 
+// On a phone the tickets scroll sideways: bring the open war room's into view.
+function showHere(element) {
+  const list = element?.querySelector(".tickets");
+  const here = list?.querySelector(".ticket.here");
+  if (!list || !here || list.scrollWidth <= list.clientWidth) return;
+  const offset = here.getBoundingClientRect().left - list.getBoundingClientRect().left;
+  list.scrollLeft += offset - (list.clientWidth - here.offsetWidth) / 2;
+}
+
 function tick() {
   const element = rail();
   if (!element) return;
   for (const clock of element.querySelectorAll("[data-since]")) {
     clock.textContent = elapsed(Number(clock.dataset.since));
   }
-  for (const fuse of element.querySelectorAll("[data-fuse-start]")) {
+  // The rail's fuses, and those of the page below it, such as the monitors list's.
+  for (const fuse of document.querySelectorAll("[data-fuse-start]")) {
     const start = Number(fuse.dataset.fuseStart);
     const span = Number(fuse.dataset.fuseEnd) - start;
     const burnt = span > 0 ? (Date.now() - start) / span : 1;
@@ -65,6 +75,7 @@ function swap(html) {
   const focused = current.contains(document.activeElement) ? document.activeElement.id : null;
   current.replaceWith(fresh);
   markHere(fresh);
+  showHere(fresh);
   tick();
   if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
 }
@@ -94,5 +105,6 @@ function close() {
 
 document.addEventListener("visibilitychange", () => (document.hidden ? close() : open()));
 open();
+showHere(rail());
 tick();
 setInterval(tick, 1000);

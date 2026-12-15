@@ -38,11 +38,13 @@ struct Vigie: RoostApp {
         guard let user = conn.currentUser(User.self) else {
             throw ChannelError.unauthorized("Log in first")
         }
-        return ["userID": user.id.uuidString, "repo": conn.repo()]
+        return ["userID": user.id, "repo": conn.repo()]
     }
 
-    // The RoostMigrations plugin lists Migrations/: SQL first, then the Swift ones by ID.
-    var migrations: MigrationRegistry? { .discovered }
+    /// The RoostMigrations plugin lists Migrations/: SQL first, then the Swift ones by ID.
+    var migrations: MigrationRegistry? {
+        .discovered
+    }
 
     var jobs: (any RoostJobQueue)? {
         JobQueue.postgres(CheckMonitorJob.self, SendWebhookJob.self, CheckCertificateJob.self, EscalateIncidentJob.self, SendStatusMailJob.self)
@@ -51,6 +53,7 @@ struct Vigie: RoostApp {
     var scheduledJobs: [ScheduledJobEntry] {
         [schedule(CheckAllMonitorsJob.self, parameters: .init(), cron: "* * * * *"),
          schedule(RetryMonitorAlertsJob.self, parameters: .init(), cron: "* * * * *"),
+         schedule(EscalateOverdueIncidentsJob.self, parameters: .init(), cron: "* * * * *"),
          schedule(PruneChecksJob.self, parameters: .init(), cron: "0 3 * * *"),
          schedule(CheckAllCertificatesJob.self, parameters: .init(), cron: "* * * * *"),
          // 07:00 UTC on the 1st: last month's uptime report, to each organization's admins.
@@ -72,7 +75,10 @@ struct Vigie: RoostApp {
     /// The boundaries only: each area's routes are in Routes/.
     @RouteBuilder var routes: [Route] {
         scope("/auth") { authRoutes() }
-        scope("/", through: [requireAuth(), fetchNowRail()]) { appRoutes() }
+        scope("/", through: [requireAuth(), fetchNowRail()]) {
+            appRoutes()
+            accountRoutes()
+        }
         apiRoutes()
         publicRoutes()
     }

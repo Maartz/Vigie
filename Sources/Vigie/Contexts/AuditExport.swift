@@ -1,7 +1,8 @@
 import Roost
 
-/// The organization's audit trail between two days, both included, as CSV. Rows go out a
-/// page at a time, so a long trail never sits in memory whole.
+/// The organization's audit trail between two days, both included, as CSV, narrowed as
+/// the log was when the reader exported it. Rows go out a page at a time, so a long trail
+/// never sits in memory whole.
 struct AuditExport: Sendable {
     static let header = ["time_utc", "actor", "action", "subject_type", "subject_id", "reason", "details"]
     static let pageSize = 500
@@ -11,9 +12,14 @@ struct AuditExport: Sendable {
     let organization: Organization
     let from: Date
     let through: Date
+    /// The search, person and kind of change the log showed; its days are `from` and
+    /// `through`, and the CSV always reads oldest first.
+    let filter: AuditFilter
 
     /// The days of `from` and `to`, such as "2026-12-13". Without them: the last 30 days.
-    init(organization: Organization, from: String?, to: String?, today: Date = .now) throws(ValidationErrors) {
+    init(
+        organization: Organization, from: String?, to: String?, filter: AuditFilter = AuditFilter(), today: Date = .now
+    ) throws(ValidationErrors) {
         let range = Self.defaultRange(today: today)
         var errors = ValidationErrors()
         let from = from.flatMap { $0.isEmpty ? nil : $0 }
@@ -30,6 +36,7 @@ struct AuditExport: Sendable {
         self.organization = organization
         self.from = start
         through = end
+        self.filter = AuditFilter(search: filter.search, who: filter.who, what: filter.what)
     }
 
     /// The last 30 days, today included.
@@ -53,7 +60,7 @@ struct AuditExport: Sendable {
         let (from, end) = (from, end)
         var after = 0
         while true {
-            let page = try await repo.query(AuditEvent.self)
+            let page = try await filter.narrow(repo.query(AuditEvent.self))
                 .where { $0.organizationId == organizationId && $0.createdAt >= from && $0.createdAt < end && $0.id > after }
                 .orderBy(\.id, .asc)
                 .limit(Self.pageSize)

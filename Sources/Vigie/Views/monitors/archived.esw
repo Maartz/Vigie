@@ -1,0 +1,45 @@
+<main class="container">
+    <div class="page-header">
+        <div>
+            <p class="eyebrow"><a href="/monitors">Monitors</a></p>
+            <h1>Archived monitors</h1>
+            <p><%= subtitle %></p>
+        </div>
+    </div>
+
+    <% if rows.isEmpty { %>
+    <section class="card empty">
+        <h2>Nothing archived</h2>
+        <p class="muted">A monitor you archive leaves the list and lands here, with who archived it and why.</p>
+        <a class="btn" href="/monitors">Back to the monitors</a>
+    </section>
+    <% } else { %>
+    <section class="card flush">
+        <table class="table archived-table">
+            <thead>
+                <tr>
+                    <th scope="col">Monitor</th>
+                    <th scope="col">Archived</th>
+                    <th scope="col">By</th>
+                    <th scope="col">Why</th>
+                </tr>
+            </thead>
+            <tbody>
+                <% for row in rows { %>
+                <tr>
+                    <th scope="row">
+                        <div class="monitor-name"><a href="/monitors/<%= row.monitor.id %>"><strong><%= row.monitor.name %></strong></a><span class="addr" title="<%= row.monitor.target %>"><%= row.monitor.target %></span></div>
+                    </th>
+                    <td class="muted nowrap"><time datetime="<%= iso(row) %>"><%= archivedOn(row) %></time></td>
+                    <td><span class="addr" title="<%= by(row) %>"><%= by(row) %></span></td>
+                    <td class="archived-why"><%= reason(row) %></td>
+                </tr>
+                <% } %>
+            </tbody>
+        </table>
+        <% if pagination.pages > 1 { %>
+        <.pager pagination={pagination} path="/monitors/archived" />
+        <% } %>
+    </section>
+    <% } %>
+</main>

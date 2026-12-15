@@ -63,6 +63,20 @@ struct UptimeReport: Sendable {
         /// Incidents that started this month.
         let incidents: Int
         let longest: TimeInterval
+        /// When Vigie started watching it, if after the month began: its uptime covers less.
+        var from: Date? = nil
+        /// When it was archived, if before the month ended.
+        var until: Date? = nil
+
+        /// "Since 2026-12-09", "Until 2026-12-12", or both; empty for the whole month.
+        var coverage: String {
+            switch (from, until) {
+            case let (from?, until?): "From \(UTC.day(from)) to \(UTC.day(until))"
+            case let (from?, nil): "Since \(UTC.day(from))"
+            case let (nil, until?): "Until \(UTC.day(until))"
+            case (nil, nil): ""
+            }
+        }
 
         var uptime: Double? {
             monitored > 0 ? max(0, 1 - downtime / monitored) : nil
@@ -104,7 +118,7 @@ struct UptimeReport: Sendable {
     /// One line per monitor, for the monthly mail.
     var summary: [String] {
         lines.map { line in
-            var parts = ["\(line.uptimeText) up"]
+            var parts = ["\(line.uptimeText) up" + (line.coverage.isEmpty ? "" : " (\(line.coverage.lowercased()))")]
             if line.downtime > 0 { parts.append("\(line.downtime.spoken) down") }
             if line.incidents > 0 { parts.append(line.incidents == 1 ? "1 incident" : "\(line.incidents) incidents") }
             return "\(line.monitor.name): " + parts.joined(separator: ", ")
@@ -157,9 +171,13 @@ enum Reports {
                 monitored: window.duration,
                 downtime: outages.reduce(0) { $0 + $1.duration },
                 incidents: own.filter { $0.startedAt >= start }.count,
-                longest: outages.map(\.duration).max() ?? 0
+                longest: outages.map(\.duration).max() ?? 0,
+                from: monitor.createdAt > start ? monitor.createdAt : nil,
+                until: monitor.archivedAt.flatMap { $0 < end ? $0 : nil }
             )
         }
-        return UptimeReport(organization: organization, month: month, lines: lines, isPartial: now < end)
+        // The worst first, so what needs a look comes before the 100%s.
+        let worstFirst = lines.sorted { ($0.uptime ?? 1, $0.monitor.name) < ($1.uptime ?? 1, $1.monitor.name) }
+        return UptimeReport(organization: organization, month: month, lines: worstFirst, isPartial: now < end)
     }
 }

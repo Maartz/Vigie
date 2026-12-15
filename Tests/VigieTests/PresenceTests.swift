@@ -7,7 +7,7 @@ import Testing
 /// A socket of `user`, as `authenticateSocket` makes it.
 private func socket(of user: User?, repo: any Repo) async throws -> (TestApp<Vigie>, TestChannelSocket) {
     var assigns: SocketAssigns = ["repo": repo]
-    assigns["userID"] = user?.id.uuidString
+    assigns["userID"] = user?.id
     let app = try await TestApp(Vigie.self, assigns: assigns, repository: repo)
     return try await (app, app.connectSocket("/socket"))
 }
@@ -82,7 +82,7 @@ func socketsAreAuthenticated() async throws {
             .assign(RepositoryKey.self, value: repo)
         await #expect(throws: ChannelError.self) { _ = try await Vigie().authenticateSocket(anonymous) }
         let assigns = try await Vigie().authenticateSocket(anonymous.setCurrentUser(rex))
-        #expect(assigns["userID"] as? String == rex.id.uuidString)
+        #expect(assigns["userID"] as? UUID == rex.id)
         #expect(assigns["repo"] is any Repo)
     }
 }

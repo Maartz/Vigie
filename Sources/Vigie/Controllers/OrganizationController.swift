@@ -22,7 +22,7 @@ struct OrganizationController {
 
     /// Works in organization `:id`, if the reader is an active member; 404 otherwise.
     func select() async throws -> Connection {
-        guard let id = conn.params["id"].flatMap(UUID.init(uuidString:)),
+        guard let id = conn.param("id", as: UUID.self),
               try await Member.of(conn, in: id) != nil
         else {
             throw NexusHTTPError(.notFound, message: "No organization here")

@@ -23,17 +23,38 @@ enum AuditLog {
         _ = try await tx.insert(event)
     }
 
-    /// How many events a page of the log shows.
-    static let pageSize = 50
+    static let pageSize = 25
 
-    /// A page of the organization's trail, newest first.
-    static func page(_ number: Int, of organization: UUID, size: Int = pageSize, in repo: any Repo) async throws -> (events: [AuditEvent], pagination: Pagination) {
-        let (events, pagination) = try await repo.query(AuditEvent.self)
-            .where { $0.organizationId == organization }
-            .orderBy(\.id, .desc)
+    /// A page of the events `filter` keeps, newest first unless it asks otherwise.
+    static func page(
+        _ number: Int, of organization: UUID, matching filter: AuditFilter = AuditFilter(), size: Int = pageSize, in repo: any Repo
+    ) async throws -> (events: [AuditEvent], pagination: Pagination) {
+        let (events, pagination) = try await filter.apply(repo.query(AuditEvent.self).where { $0.organizationId == organization })
             .paginate(number, size: size)
         return (events, pagination)
     }
+
+    /// What the log calls each action.
+    static let actionNames = [
+        "organization.created": "Created the organization",
+        "organization.renamed": "Renamed the organization",
+        "organization.escalation_changed": "Changed when admins are alerted",
+        "member.invited": "Invited a member",
+        "invitation.accepted": "Joined by invitation",
+        "invitation.revoked": "Revoked an invitation",
+        "member.role_changed": "Changed a member's role",
+        "member.deactivated": "Deactivated a member",
+        "member.reactivated": "Reactivated a member",
+        "monitor.created": "Created a monitor",
+        "monitor.updated": "Changed a monitor",
+        "monitor.archived": "Archived a monitor",
+        "maintenance.scheduled": "Scheduled maintenance",
+        "maintenance.cancelled": "Cancelled maintenance",
+        "maintenance.ended": "Ended maintenance early",
+        "api_token.created": "Created an API token",
+        "api_token.revoked": "Revoked an API token",
+        "audit.exported": "Exported the audit log",
+    ]
 
     static func events(of organization: UUID, limit: Int = 200, in repo: any Repo) async throws -> [AuditEvent] {
         try await repo.query(AuditEvent.self)

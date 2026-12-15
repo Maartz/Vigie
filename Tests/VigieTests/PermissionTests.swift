@@ -6,7 +6,7 @@ import Testing
 @Test("Each role can do exactly what the table says")
 func permissionTable() {
     let table: [Membership.Role: Set<Permission>] = [
-        .admin: [.manageMembers, .manageMonitors, .viewAudit],
+        .admin: [.manageMembers, .manageMonitors, .viewAudit, .actOnIncident],
         .responder: [.manageMonitors, .receiveAlerts, .actOnIncident],
         .observer: [.viewAudit],
     ]

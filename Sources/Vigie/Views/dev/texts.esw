@@ -1,0 +1,36 @@
+<main class="container narrow dev-texts">
+    <div class="page-header">
+        <div>
+            <p class="eyebrow">Development</p>
+            <h1>Texts</h1>
+            <p>What Vigie texted, one conversation a number. Nothing leaves this machine: Vigie has no provider here. Reply to answer as that phone.</p>
+        </div>
+    </div>
+
+    <% if threads.isEmpty { %>
+    <section class="card empty">
+        <h2>No text yet</h2>
+        <p class="muted">Texts land here when someone confirms a phone number, and when Vigie pages whoever is on call.</p>
+    </section>
+    <% } %>
+
+    <% for thread in threads { %>
+    <section class="card text-thread" id="<%= anchor(thread) %>" aria-labelledby="<%= anchor(thread) %>-title">
+        <h2 class="mono" id="<%= anchor(thread) %>-title"><%= thread.phone %></h2>
+        <ol class="texts">
+            <% for text in thread.texts { %>
+            <li class="<%= side(text) %>">
+                <p><%= text.body %></p>
+                <time datetime="<%= iso(text) %>"><%= time(text) %></time>
+            </li>
+            <% } %>
+        </ol>
+        <.form action="/dev/texts/reply" method="post" class="text-reply">
+            <input type="hidden" name="phone" value="<%= thread.phone %>">
+            <label class="visually-hidden" for="<%= anchor(thread) %>-body">Reply as <%= thread.phone %></label>
+            <input type="text" id="<%= anchor(thread) %>-body" name="body" autocomplete="off" placeholder="Reply as <%= thread.phone %>" required>
+            <.button>Send</.button>
+        </.form>
+    </section>
+    <% } %>
+</main>

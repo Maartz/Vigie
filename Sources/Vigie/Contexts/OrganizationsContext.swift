@@ -159,7 +159,7 @@ extension Connection {
     }
 
     var currentOrganizationID: UUID? {
-        (sessionValue(OrganizationsContext.sessionKey) as? String).flatMap(UUID.init(uuidString:))
+        sessionValue(OrganizationsContext.sessionKey, as: UUID.self)
     }
 
     var memberOrganizations: [Organization] {

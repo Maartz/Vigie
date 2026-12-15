@@ -152,10 +152,10 @@ func archivingFromThePages() async throws {
         #expect(await list.html.contains("Give a reason"))
         let done = try await list.handle(LiveEvent(name: "archive", values: ["reason": ["The shop closed"]]))
         #expect(done.navigation == LiveNavigation(kind: .patch, url: "/monitors"))
-        // Shop now sits in the folded Archived section, without its buttons.
+        // Shop leaves the list for the archived page, which a link under the list opens.
         let html = await list.html
-        #expect(html.contains("<h2>Archived</h2>"))
-        #expect(html.contains("1 monitor. Vigie no longer checks them"))
+        #expect(html.contains(#"<a href="/monitors/archived">"#))
+        #expect(html.contains("1 archived monitor</a>"))
         #expect(!html.contains(#"aria-label="Archive Shop""#))
         #expect(html.contains(#"aria-label="Archive Blog""#))
 

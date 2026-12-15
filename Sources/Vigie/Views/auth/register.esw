@@ -18,6 +18,7 @@
         <p role="alert" class="error"><%= error %></p>
         <% } %>
         <.form action="/auth/register" method="post" class="form-stack">
+            <label>Your name<input type="text" name="name" value="<%= name %>" autocomplete="name" required maxlength="80"></label>
             <% if let invitation { %>
             <input type="hidden" name="invitation" value="<%= invitation %>">
             <label>Email<input type="email" name="email" value="<%= email %>" autocomplete="email" readonly></label>

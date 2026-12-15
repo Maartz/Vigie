@@ -1,16 +1,10 @@
-<main class="container">
+<main class="container" id="monitors" esw-hook="LocalTime">
     <div class="page-header">
         <div>
             <h1>Monitors</h1>
             <p>{subtitle}</p>
         </div>
         <div class="header-actions">
-            <div class="summary" :if={summary.total > 0}>
-                <span class="pill up"><span class="dot"></span>{upCount} up</span>
-                <span class="pill down" :if={!down.isEmpty}><span class="dot"></span>{down.count} down</span>
-                <span class="pill maintenance" :if={summary.maintenance > 0}><span class="dot"></span>{summary.maintenance} in maintenance</span>
-                <span class="pill pending" :if={summary.pending > 0}><span class="dot"></span>{summary.pending} not checked yet</span>
-            </div>
             <a class="btn primary" :if={canManage} href="/monitors?new" esw-patch>New monitor</a>
         </div>
     </div>
@@ -21,75 +15,121 @@
         <a class="btn" href="/organization">Manage members</a>
     </div>
 
-    <section class="card empty" :if={summary.total == 0}>
+    <section class="card empty" :if={board.fleetTotal == 0}>
         <h2>Nothing watched yet</h2>
         <p class="muted">Add a site Vigie checks every minute, or a heartbeat your cron job pings.</p>
         <a class="btn primary" :if={canManage} href="/monitors?new" esw-patch>New monitor</a>
     </section>
 
-    <section class="card flush" :if={summary.total > 0}>
-        <table class="table monitors">
+    <section class="fleet" :if={board.total > 0} aria-labelledby="fleet-title">
+        <h2 class="visually-hidden" id="fleet-title">Summary</h2>
+        <ul class="tally">
+            <li class={tallyClass("down")}>
+                <button class="t" type="button" esw-click="state" esw-value-state="down" aria-pressed={pressed("down")} title="Show only the monitors down">
+                    <span class="k"><span class="g down" aria-hidden="true"></span>Down</span>
+                    <span class="v">{board.down.count}</span>
+                    <span class="x fuse" :if={unowned > 0}><span class="fz" aria-hidden="true"></span>{unowned} not taken yet</span>
+                    <span class="x" :if={unowned == 0}>{downNote}</span>
+                </button>
+            </li>
+            <li class={tallyClass("maintenance")} :if={!board.maintenance.isEmpty || filter.state == "maintenance"}>
+                <button class="t" type="button" esw-click="state" esw-value-state="maintenance" aria-pressed={pressed("maintenance")} title="Show only the monitors in maintenance">
+                    <span class="k"><span class="g maint" aria-hidden="true"></span>In maintenance</span>
+                    <span class="v">{board.maintenance.count}</span>
+                    <span class="x" :if={lastMaintenanceEnd != nil}>Last one ends at <time datetime={iso(lastMaintenanceEnd ?? .now)} data-local="time">{utc(lastMaintenanceEnd ?? .now)}</time></span>
+                </button>
+            </li>
+            <li class={tallyClass("pending")} :if={!board.pending.isEmpty || filter.state == "pending"}>
+                <button class="t" type="button" esw-click="state" esw-value-state="pending" aria-pressed={pressed("pending")} title="Show only the monitors not checked yet">
+                    <span class="k"><span class="g pending" aria-hidden="true"></span>Not checked yet</span>
+                    <span class="v">{board.pending.count}</span>
+                    <span class="x">First check within a minute</span>
+                </button>
+            </li>
+            <li class={tallyClass("up")}>
+                <button class="t" type="button" esw-click="state" esw-value-state="up" aria-pressed={pressed("up")} title="Show only the monitors up">
+                    <span class="k"><span class="g up" aria-hidden="true"></span>Up</span>
+                    <span class="v">{board.upCount}</span>
+                    <span class="x">{upNote}</span>
+                </button>
+            </li>
+        </ul>
+        <div class="fleet-side">
+            <p class="fleet-cap">{fleetCaption}</p>
+            <div class="fleet-map" role="img" aria-label={fleetLabel}><i :for={mark in fleet} :key={mark.id} class={mark.kind}></i></div>
+        </div>
+    </section>
+
+    <form class="toolbar" id="monitor-filters" role="search" aria-label="Monitors" :if={board.fleetTotal > 0} esw-change="filter" esw-debounce="250" esw-submit="filter">
+        <label class="search" for="filter-q">
+            <.icon name="search" />
+            <span class="visually-hidden">Search monitors</span>
+            <input id="filter-q" type="search" name="q" value={filter.search} placeholder="Search by name or address" autocomplete="off" spellcheck="false" maxlength="100">
+        </label>
+        <label class="visually-hidden" for="filter-kind">Kind</label>
+        <select id="filter-kind" name="kind">
+            <option :for={option in MonitorsLiveView.kindOptions} :key={option.value} value={option.value} selected={option.value == filterForm["kind"].value}>{option.label}</option>
+        </select>
+        <label class="visually-hidden" for="filter-sort">Order</label>
+        <select id="filter-sort" name="sort">
+            <option :for={option in MonitorsLiveView.sortOptions} :key={option.value} value={option.value} selected={option.value == filterForm["sort"].value}>{option.label}</option>
+        </select>
+        <button class="btn small ghost" type="button" :if={filter.isRefined} esw-click="clear-filters">Clear</button>
+    </form>
+
+    <section class="card empty no-match" :if={noMatch}>
+        <h2>{noMatchText}</h2>
+        <p class="muted">The search reads names and addresses. Archived monitors aren't searched.</p>
+        <button class="btn" type="button" esw-click="clear-filters">Show all monitors</button>
+    </section>
+
+    <section :if={board.total > 0} aria-labelledby="list-title" id="monitor-list" esw-hook="PhonePages">
+        <h2 class="visually-hidden" id="list-title">Monitors, trouble first</h2>
+        <table class="list">
+            <colgroup><col><col class="c-who"><col class="c-spark"><col class="c-up"><col class="c-act"></colgroup>
             <thead>
                 <tr>
-                    <th scope="col" style="width: 10%">Status</th>
-                    <th scope="col" style="width: 36%">Monitor</th>
-                    <th scope="col" style="width: 24%">Last 30 checks</th>
-                    <th scope="col" class="num" style="width: 10%" title="Over the last hour">Uptime</th>
-                    <th scope="col" class="num" style="width: 10%">Latency</th>
-                    <th scope="col" style="width: 10%"><span class="visually-hidden">Actions</span></th>
+                    <th scope="col">Monitor</th>
+                    <th scope="col">Who has it</th>
+                    <th scope="col">Last 30 checks <span class="th-x">and latency</span></th>
+                    <th scope="col" class="num" title="Over the last hour">Uptime, 1 h</th>
+                    <th scope="col"><span class="visually-hidden">Actions</span></th>
                 </tr>
             </thead>
-            <tbody>
-                <tr :for={item in monitors} :key={item.monitor.id} id={"monitor-\(item.monitor.id)"}>
-                    <td><.status-pill status={item.monitor.lastStatus} small /></td>
-                    <th scope="row">
-                        <div class="monitor-name">
-                            <a href={"/monitors?peek=\(item.monitor.id)"} esw-patch><strong>{item.monitor.name}</strong></a>
-                            <span class="failure" :if={failure(item) != nil}>{reason(item)}</span>
-                            <span class="target" title={item.monitor.target}>{shortTarget(item.monitor)}</span>
-                        </div>
-                    </th>
-                    <td><.uptime-bars checks={item.checks} /></td>
-                    <td class="num">{item.uptimeText}</td>
-                    <td class="num muted">{latency(item)}</td>
-                    <td class="num">
-                        <div class="actions">
-                            <a class="btn icon" :if={canManage} href={"/monitors?edit=\(item.monitor.id)"} esw-patch aria-label={"Edit \(item.monitor.name)"}><.icon name="pencil" /></a>
-                            <a class="btn icon" :if={canManage} href={"/monitors?archive=\(item.monitor.id)"} esw-patch aria-label={"Archive \(item.monitor.name)"}><.icon name="archive" /></a>
+            <tbody id="down" :if={!board.down.isEmpty && shows("down")}>
+                <tr class="grp"><th colspan="5" scope="colgroup"><div class="grp-in"><span class="g down" aria-hidden="true"></span>Down<span class="grp-n">{board.down.count}</span><span class="grp-x fuse" :if={unowned > 0}><span class="fz" aria-hidden="true"></span>{unowned} not taken yet</span></div></th></tr>
+                <.monitor-row :for={item in board.down} :key={item.monitor.id} row={row(item)} manage={canManage} />
+            </tbody>
+            <tbody id="maintenance" :if={!board.maintenance.isEmpty && shows("maintenance")}>
+                <tr class="grp"><th colspan="5" scope="colgroup"><div class="grp-in"><span class="g maint" aria-hidden="true"></span>In maintenance<span class="grp-n">{board.maintenance.count}</span><span class="grp-x">Still checked. A failure alerts nobody.</span></div></th></tr>
+                <.monitor-row :for={item in board.maintenance} :key={item.monitor.id} row={row(item)} manage={canManage} />
+            </tbody>
+            <tbody id="pending" :if={!board.pending.isEmpty && shows("pending")}>
+                <tr class="grp"><th colspan="5" scope="colgroup"><div class="grp-in"><span class="g pending" aria-hidden="true"></span>Not checked yet<span class="grp-n">{board.pending.count}</span></div></th></tr>
+                <.monitor-row :for={item in board.pending} :key={item.monitor.id} row={row(item)} manage={canManage} />
+            </tbody>
+            <tbody id="up" :if={board.upCount > 0 && shows("up")}>
+                <tr class="grp"><th colspan="5" scope="colgroup"><div class="grp-in"><span class="g up" aria-hidden="true"></span>Up<span class="grp-n">{board.upCount}</span><span class="grp-x">{upNoteInGroup}</span><a class="grp-link" :if={canFold} href="/monitors?up=few" esw-patch>Fold them</a></div></th></tr>
+                <.monitor-row :for={item in board.up} :key={item.monitor.id} row={row(item)} manage={canManage} />
+                <tr class="fold" :if={board.folded && hiddenUp > 0}>
+                    <td colspan="5">
+                        <div class="fold-in">
+                            <span><b>{hiddenUp} more up</b>, all answering.</span>
+                            <a class="btn xs" href="/monitors?up=all" esw-patch>Show all up monitors</a>
                         </div>
                     </td>
                 </tr>
             </tbody>
+            <tbody :if={stateIsEmpty}>
+                <tr class="list-empty"><td colspan="5">{stateEmptyText} <button class="link" type="button" esw-click="state" esw-value-state={filter.state ?? ""}>Show every state</button></td></tr>
+            </tbody>
         </table>
-        <.pager :if={pagination.pages > 1} pagination={pagination} path="/monitors" />
+        <.pager :if={!board.folded && board.upPagination.pages > 1 && shows("up")} pagination={board.upPagination} path={pagerPath} />
     </section>
 
-    <section class="card flush" :if={!archived.isEmpty}>
-        <details class="archived" id="archived" esw-hook="KeepOpen">
-            <summary class="section-header">
-                <h2>Archived</h2>
-                <span class="muted">{archivedCount}. Vigie no longer checks them; their history stays.</span>
-            </summary>
-            <table class="table">
-                <tbody>
-                    <tr :for={monitor in archived} :key={monitor.id}>
-                        <th scope="row">
-                            <div class="monitor-name"><a href={"/monitors/\(monitor.id)"}><strong>{monitor.name}</strong></a><span>{monitor.target}</span></div>
-                        </th>
-                        <td class="num muted">{archivedOn(monitor)}</td>
-                    </tr>
-                </tbody>
-            </table>
-        </details>
-    </section>
-
-    <section class="card share">
-        <div>
-            <h2>Your organization's public status page</h2>
-            <p class="muted">Anyone with the link sees these monitors live. No account needed.</p>
-        </div>
-        <a class="btn" href={"/status/\(organizationId)"}>Open it</a>
-    </section>
+    <p class="archived-link" :if={archivedCount > 0}>
+        <a href="/monitors/archived"><.icon name="archive" />{archivedLink}</a>
+    </p>
 
     <.modal :if={modal != nil} id="monitors-modal" title={modalTitle} close={listPath} expand={modalExpand} wide={!peeked.isEmpty}>
         <.monitor-form :if={newForm != nil} form={newForm ?? FormValues([:])} action="/monitors" method="post" submit="Add monitor" cancel={listPath} id="new-monitor" live />

@@ -19,11 +19,6 @@ struct LayoutView {
         conn.memberOrganizations.filter { $0.id != conn.currentOrganizationID }
     }
 
-    /// Admins and observers read the audit log.
-    var canViewAudit: Bool {
-        conn.currentRole?.can(.viewAudit) == true
-    }
-
     /// An incident's war room sits under Monitors.
     func current(_ prefix: String) -> String {
         var path = conn.request.path ?? ""

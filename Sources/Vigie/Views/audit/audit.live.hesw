@@ -1,19 +1,58 @@
 <main class="container">
     <div class="page-header">
         <div>
-            <h1>Audit log</h1>
-            <p>Every change in your organization, who made it and when. Nothing here can be edited or deleted.</p>
+            <p class="eyebrow">Organization</p>
+            <h1>{organizationName}</h1>
         </div>
-        <form class="export-form" method="get" action="/audit/export.csv">
-            <div class="field"><label for="export-from">From</label><input id="export-from" type="date" name="from" value={exportFrom} required></div>
-            <div class="field"><label for="export-to">To</label><input id="export-to" type="date" name="to" value={exportTo} required></div>
-            <button class="btn" type="submit">Export CSV</button>
-        </form>
+    </div>
+    <.organization-tabs current="audit" canManage={canManage} canViewAudit={true} />
+
+    <div class="tab-intro">
+        <h2>Audit log</h2>
+        <p class="muted">Every change in your organization, who made it and when. Nothing here can be edited or deleted.</p>
     </div>
 
-    <section class="card empty" :if={events.isEmpty}>
+    <form class="toolbar audit-filters" id="audit-filters" role="search" aria-label="Audit log" esw-change="filter" esw-debounce="250" esw-submit="filter">
+        <label class="search" for="audit-q">
+            <.icon name="search" />
+            <span class="visually-hidden">Search the log</span>
+            <input id="audit-q" type="search" name="q" value={filter.search} placeholder="Search people, changes and details" autocomplete="off" spellcheck="false" maxlength="100">
+        </label>
+        <label class="visually-hidden" for="audit-who">Who</label>
+        <select id="audit-who" name="who">
+            <option :for={option in whoOptions} :key={option.value} value={option.value} selected={option.value == who}>{option.label}</option>
+        </select>
+        <label class="visually-hidden" for="audit-what">What</label>
+        <select id="audit-what" name="what">
+            <option :for={option in AuditView.topicOptions} :key={option.value} value={option.value} selected={option.value == what}>{option.label}</option>
+        </select>
+        <div class="toolbar-days">
+            <label for="audit-from">From</label>
+            <input id="audit-from" type="date" name="from" value={from} max={today}>
+            <label for="audit-to">to</label>
+            <input id="audit-to" type="date" name="to" value={to} max={today}>
+        </div>
+        <label class="visually-hidden" for="audit-order">Order</label>
+        <select id="audit-order" name="order">
+            <option :for={option in AuditView.orderOptions} :key={option.value} value={option.value} selected={option.value == order}>{option.label}</option>
+        </select>
+        <button class="btn small ghost" type="button" :if={filter.isRefined} esw-click="clear-filters">Clear</button>
+    </form>
+
+    <div class="toolbar-foot">
+        <p class="muted" role="status">{count}</p>
+        <a class="btn small" href={exportPath} :if={pagination.total > 0}><.icon name="download" />Export these as CSV</a>
+    </div>
+
+    <section class="card empty" :if={events.isEmpty && !filter.narrows}>
         <h2>Nothing recorded yet</h2>
         <p class="muted">Changes to monitors and members will show up here.</p>
+    </section>
+
+    <section class="card empty" :if={events.isEmpty && filter.narrows}>
+        <h2>No change matches</h2>
+        <p class="muted">The search reads who acted, what they did and its details, not the reasons given.</p>
+        <button class="btn" type="button" esw-click="clear-filters">Show the whole log</button>
     </section>
 
     <section class="card flush" :if={!events.isEmpty}>
@@ -30,7 +69,7 @@
                 <tr :for={event in events} :key={event.id}>
                     <td class="muted">{when(event)}</td>
                     <td><span class={isVigie(event) ? "pill small" : ""}>{event.actorEmail}</span></td>
-                    <td><code>{event.action}</code></td>
+                    <td><span class="action-name">{actionName(event)}</span><code class="action-key">{event.action}</code></td>
                     <td>
                         <ul class="audit-details">
                             <li :for={line in details(event)} :key={line}>{line}</li>
@@ -40,6 +79,6 @@
                 </tr>
             </tbody>
         </table>
-        <.pager :if={pagination.pages > 1} pagination={pagination} path="/audit" />
+        <.pager :if={pagination.pages > 1} pagination={pagination} path={pagerPath} />
     </section>
 </main>

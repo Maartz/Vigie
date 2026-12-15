@@ -1,99 +1,192 @@
-<main class="container narrow war-room" id="war-room" esw-hook="LocalTime">
-    <div class="page-header">
-        <div>
-            <nav class="crumbs" aria-label="Breadcrumb"><a href="/monitors">Monitors</a> / <a href={"/monitors/\(monitor.id)"}>{monitor.name}</a></nav>
-            <h1>{monitor.name} incident</h1>
-            <p class="mono muted">{monitor.target}</p>
+<main class="container war-room" id="war-room" esw-hook="LocalTime">
+    <div class="room-head">
+        <div class="room-id">
+            <nav class="crumbs" aria-label="Breadcrumb"><a href="/monitors">Monitors</a><span aria-hidden="true">/</span><a href={"/monitors/\(monitor.id)"}>{monitor.name}</a></nav>
+            <div class="room-title">
+                <h1>{monitor.name}</h1>
+                <span class={badgeClass}><span class={badgeGlyph} aria-hidden="true"></span>{stateName}</span>
+            </div>
+            <p class="target-line"><span class="mono addr" title={monitor.target}>{monitor.target}</span><span>Opened by Vigie at <time datetime={startedISO} data-local="time">{startedText}</time></span></p>
         </div>
-        <span class={stateClass}><span class="dot"></span>{stateName}</span>
+        <section id="presence" class="presence" esw-hook="Presence" esw-ignore data-topic={"incident:\(incident.id)"}>
+            <ul class="avatars"></ul>
+            <span class="presence-status">Checking who's here…</span>
+        </section>
     </div>
-
-    <section class="card room-facts">
-        <dl class="facts">
-            <div :if={failure != nil}><dt>Failing with</dt><dd class="mono failure">{failure ?? ""}</dd></div>
-            <div :if={!incident.isRecovered}><dt>Down since</dt><dd><time datetime={startedISO} data-local="datetime">{startedText}</time><span class="fact-note" id="elapsed" esw-hook="Elapsed" data-since={startedMs}>{downFor}</span></dd></div>
-            <div :if={incident.isRecovered}><dt>Was down</dt><dd>{downFor}<span class="fact-note">Since <time datetime={startedISO} data-local="datetime">{startedText}</time></span></dd></div>
-            <div><dt>Who has it</dt><dd class={assigneeClass}>{assigneeShort}<span class="fact-note" :if={escalationNote != nil}>{escalationNote ?? ""}</span></dd></div>
-            <div><dt>Status page</dt><dd>{publishedStage}</dd></div>
-        </dl>
-        <div class="header-actions" :if={canAct}>
-            <button class={takeButtonClass} :if={!isMine} type="button" esw-click="take">{takeLabel}</button>
-            <a class="btn primary" :if={incident.isRecovered} href={closePath} esw-patch>Close incident</a>
-            <a class="btn small" href="#body">Write a note</a>
-            <a class="btn small" href="#message">Post an update</a>
-        </div>
-    </section>
-
-    <section id="presence" class="presence" esw-hook="Presence" esw-ignore data-topic={"incident:\(incident.id)"}>
-        <span class="presence-status muted">Checking who's here…</span>
-        <ul class="avatars"></ul>
-    </section>
-
-    <div class="alert closed-note" role="status" :if={incident.isClosed}>
-        <p><strong>{closedNote}</strong> Cause: {cause}</p>
-        <div class="header-actions">
-            <a class="btn small" href={postmortemPath}>Post-mortem</a>
-            <a class="btn small" href={markdownPath}>Download Markdown</a>
-        </div>
-    </div>
-
-    <p class="muted" :if={!canAct && !incident.isClosed}>Only responders act in the war room; you follow it here.</p>
 
     <p class="flash error" role="alert" :if={problem != nil}>{problem ?? ""}</p>
 
-    <section class="card flush" aria-labelledby="feed-title">
-        <h2 id="feed-title" class="visually-hidden">Feed</h2>
-        <ol class="feed" aria-live="polite" aria-relevant="additions">
-            <li :for={item in feed} :key={item.id} class={entryClass(item.entry)}>
-                <time class="mono" datetime={timestamp(item.entry)} data-local="time">{time(item.entry)}</time>
-                <div class="entry-body">
-                    <p class="entry-author">
-                        <strong>{item.entry.authorEmail}</strong>
-                        <span :if={item.entry.authorRole != nil} class={roleClass(item.entry)}>{roleName(item.entry)}</span>
-                        <span class="tag" :if={item.entry.authorExternal}>External</span>
-                        <span class="tag" :if={isNote(item.entry)}>Internal</span>
-                    </p>
-                    <p class="entry-text" :if={item.deliveries.count < 2}>{text(item.entry)}</p>
-                    <details class="deliveries" :if={item.deliveries.count > 1} id={"deliveries-\(item.id)"} esw-hook="KeepOpen">
-                        <summary>{deliverySummary(item)}</summary>
-                        <ul>
-                            <li :for={delivery in item.deliveries} :key={delivery.id}>{text(delivery)}</li>
-                        </ul>
-                    </details>
+    <div class="room" id="room" esw-hook="RoomClock">
+        <aside class="cmd" aria-label="Where the incident stands">
+            <section class="console">
+                <div class="c-clock">
+                    <p class="c-label"><span class={badgeGlyph} aria-hidden="true"></span>{clockLabel}</p>
+                    <p :if={isLive} class={clockClass} data-clock-since={startedMs}>{clockText}</p>
+                    <p :if={!isLive} class={clockClass}>{clockText}</p>
+                    <p class="c-since" :if={isLive}>Since <time datetime={startedISO} data-local="datetime">{startedText}</time></p>
+                    <p class="c-since" :if={!isLive}>From <time datetime={startedISO} data-local="datetime">{spanStartText}</time> to <time datetime={endedISO} data-local="time">{endedText}</time></p>
                 </div>
-            </li>
-        </ol>
-    </section>
+                <dl class="c-facts">
+                    <div :if={!incident.isRecovered}>
+                        <dt>Failing with</dt>
+                        <dd class="fail">{failureText}</dd>
+                        <dd class="c-note" :if={lastChecked != nil}>Last check <time datetime={iso(lastChecked)} data-local="time">{utc(lastChecked)}</time></dd>
+                    </div>
+                    <div :if={incident.isRecovered}>
+                        <dt>Recovered</dt>
+                        <dd class="ok">{recoveredText}</dd>
+                        <dd class="c-note">At <time datetime={endedISO} data-local="time">{endedText}</time></dd>
+                    </div>
+                    <div :if={!isPublic}>
+                        <dt>Status page</dt>
+                        <dd>Not shown there</dd>
+                        <dd class="c-note">Customers don't see this monitor</dd>
+                    </div>
+                    <div :if={isPublic}>
+                        <dt>Status page</dt>
+                        <dd>{publishedStage}</dd>
+                        <dd class="stepper" aria-hidden="true"><i :for={step in stepper} :key={step.id} class={step.lit ? "on" : ""}></i></dd>
+                        <dd class="c-note" :if={lastPublished != nil}>Published <time datetime={iso(lastPublished?.createdAt)} data-local="time">{utc(lastPublished?.createdAt)}</time> by {lastPublished?.authorDisplay ?? ""}</dd>
+                        <dd class="c-note" :if={lastPublished == nil}>{silenceNote}</dd>
+                    </div>
+                </dl>
 
-    <div class="comms" :if={canAct}>
-        <form class="card form-stack note-form" method="post" esw-submit="note">
-            <div class="comms-head">
-                <h2>Internal note</h2>
-                <span class="tag">Your organization only</span>
-            </div>
-            <div class="field"><.textarea field={noteForm["body"]} label="Note" hint="Up to 2,000 characters. A note can't be edited or deleted." rows={3} maxLength={2000} /></div>
-            <div class="modal-actions">
-                <button class="btn" type="submit">Post note</button>
-            </div>
-        </form>
+                <div class="c-own" :if={!incident.isClosed}>
+                    <dl>
+                        <dt>Who has it</dt>
+                        <dd :if={hasOwner} class={ownerClass}><span class="av" aria-hidden="true">{ownerInitials}</span><span><span class="addr" title={ownerName}>{ownerName}</span><small :if={takenAt != nil}>Took it at <time datetime={iso(takenAt)} data-local="time">{utc(takenAt)}</time></small></span></dd>
+                        <dd :if={!hasOwner} class="who-big nobody">Nobody yet</dd>
+                    </dl>
+                    <div class="fuse" :if={escalatesAt != nil} style={fuseStyle} data-fuse-start={startedMs} data-fuse-end={escalatesAt?.milliseconds ?? ""}>
+                        <div class="fuse-track" aria-hidden="true"><span class="left"></span><span class="spark-dot"></span></div>
+                        <p class="fuse-scale"><span><time datetime={startedISO} data-local="time">{utc(incident.startedAt)}</time> opened</span><b data-until={escalatesAt?.milliseconds ?? ""} data-format="left">{minutesLeft}</b><span><time datetime={iso(escalatesAt)} data-local="time">{utc(escalatesAt)}</time> admins</span></p>
+                    </div>
+                    <p class="c-esc" :if={escalatesAt != nil && !escalationDue}>Vigie alerts the admins at <time datetime={iso(escalatesAt)} data-local="time">{utc(escalatesAt)}</time> if nobody takes it.</p>
+                    <p class="c-esc" :if={escalatesAt != nil && escalationDue}>Vigie alerts the admins any moment now if nobody takes it.</p>
+                    <p class="c-esc warn" :if={escalated}>Vigie alerted the admins at <time datetime={iso(escalatedAt)} data-local="time">{utc(escalatedAt)}</time>. Nobody has taken it yet.</p>
+                    <p class="c-esc muted" :if={!hasOwner && escalatesAt == nil && !escalated && !incident.isRecovered}>Vigie doesn't alert the admins: escalation is off.</p>
 
-        <form class="card form-stack public-form" method="post" esw-submit="publish">
-            <div class="comms-head">
-                <h2>Public update</h2>
-                <a class="tag public" href={statusPath} target="_blank" rel="noopener">Status page</a>
+                    <div class="c-actions" :if={canAct}>
+                        <button class={takeButtonClass} :if={!isMine} type="button" esw-click="take">{takeLabel}</button>
+                        <a class="btn primary lg" :if={incident.isRecovered} href={closePath} esw-patch>Close incident</a>
+                        <div class="c-sub">
+                            <a class="btn ghost" href="#body">Write a note</a>
+                            <a class="btn ghost" :if={isPublic} href="#message">Post an update</a>
+                        </div>
+                        <p class="c-links">
+                            <a :if={canHandOver} href={handoverPath} esw-patch>Hand over…</a>
+                            <a class="c-close" :if={!incident.isRecovered} href={closePath} esw-patch>Close without recovery…</a>
+                        </p>
+                    </div>
+                    <p class="c-watch" :if={!canAct}>Observers follow the war room; admins and responders act in it.</p>
+                </div>
+
+                <div class="c-own c-closed" :if={incident.isClosed}>
+                    <p><strong>{closedNote}</strong> Cause: {cause}</p>
+                    <div class="c-sub">
+                        <a class="btn ghost" href={postmortemPath}>Post-mortem</a>
+                        <a class="btn ghost" href={markdownPath}>Download Markdown</a>
+                    </div>
+                </div>
+            </section>
+        </aside>
+
+        <section class="story" aria-labelledby="timeline-title">
+            <div class="story-head">
+                <h2 id="timeline-title">Timeline</h2>
+                <span class="muted">Oldest first, updated live</span>
             </div>
-            <p class="muted">{publicReach}</p>
-            <div class="field"><.select field={publicValues["stage"]} label="Stage" options={IncidentView.stageOptions} /></div>
-            <div class="field"><.textarea field={publicValues["message"]} label="Message" hint="Written for your customers: no internal names or details." rows={3} maxLength={1000} /></div>
-            <div class="modal-actions">
-                <button class="btn primary" type="submit">Publish</button>
+            <ol class="tl" aria-live="polite" aria-relevant="additions">
+                <li :for={item in feed} :key={item.id} class={itemClass(item)}>
+                    <span class="tl-time"><time datetime={timestamp(item.entry)} data-local="time">{time(item.entry)}</time></span>
+                    <span class={nodeClass(item.entry)} aria-hidden="true">
+                        <i :if={hasGlyph(item.entry)} class={glyph(item.entry)}></i>
+                        <.icon :if={hasIcon(item.entry)} name={nodeIcon(item.entry)} />
+                        <span :if={isPerson(item.entry)} class="av">{item.entry.authorInitials}</span>
+                    </span>
+                    <div class="tl-body">
+                        <p class="tl-head">
+                            <strong title={item.entry.byVigie ? "" : item.entry.authorEmail}>{item.entry.authorDisplay}</strong>
+                            <span :if={item.entry.authorRole != nil} class={roleClass(item.entry)}>{roleName(item.entry)}</span>
+                            <span class="role" :if={item.entry.authorExternal}>External</span>
+                            <span class="kind" :if={isNote(item.entry)}><.icon name="lock" />Internal note</span>
+                            <span class="kind" :if={item.entry.kind == .published}><.icon name="globe" />Published on the status page</span>
+                        </p>
+                        <p :if={isPlain(item)} class={textClass(item.entry)}>{text(item.entry)}</p>
+                        <p :if={isNote(item.entry)} class="bubble">{text(item.entry)}</p>
+                        <div :if={item.entry.kind == .published} class="pub">
+                            <p class="pub-head"><span class="stage"><span class="steps" aria-hidden="true"><i :for={step in updateSteps(item.entry)} :key={step.id} class={step.lit ? "on" : ""}></i></span>{updateStage(item.entry)}</span><span>{updateReach}</span></p>
+                            <p class="pub-text">{updateMessage(item.entry)}</p>
+                        </div>
+                        <details class="deliv" :if={item.deliveries.count > 1} id={"deliveries-\(item.id)"} esw-hook="KeepOpen">
+                            <summary><.icon name="chevron" />{deliverySummary(item)}</summary>
+                            <ul>
+                                <li :for={delivery in item.deliveries} :key={delivery.id}><.icon name="check" />{text(delivery)}</li>
+                            </ul>
+                        </details>
+                    </div>
+                </li>
+                <li class="tl-item now" :if={!incident.isClosed}>
+                    <span class="tl-time" data-now>{nowText}</span>
+                    <span class="tl-node" aria-hidden="true"><i class="now-dot"></i></span>
+                    <div class="tl-body"><p class="now-rule">Now</p></div>
+                </li>
+                <li class="tl-item later" :if={escalatesAt != nil}>
+                    <span class="tl-time"><time datetime={iso(escalatesAt)} data-local="time">{utc(escalatesAt)} UTC</time></span>
+                    <span class="tl-node" aria-hidden="true"><.icon name="bell" /></span>
+                    <div class="tl-body">
+                        <p class="tl-head"><strong>Vigie</strong><span>scheduled</span><span class="in" data-until={escalatesAt?.milliseconds ?? ""} data-format="in">{minutesUntil}</span></p>
+                        <p class="tl-text">Alerts the admins if nobody has taken the incident by then.</p>
+                    </div>
+                </li>
+            </ol>
+
+            <div class="compose" :if={canAct}>
+                <form class="form" method="post" esw-submit="note">
+                    <div class="form-head"><.icon name="lock" /><h2>Internal note</h2><span class="tag">Your organization only</span></div>
+                    <div class="field"><.textarea field={noteForm["body"]} label="Note" hint="Up to 2,000 characters. A note can't be edited or deleted." rows={3} maxLength={2000} /></div>
+                    <div class="form-foot">
+                        <button class="btn" type="submit">Post note</button>
+                    </div>
+                </form>
+
+                <form class="form public" :if={isPublic} method="post" esw-submit="publish">
+                    <div class="form-head"><.icon name="globe" /><h2>Public update</h2><a class="tag" href={statusPath} target="_blank" rel="noopener">Status page<.icon name="out" /></a></div>
+                    <p class="reach">{publicReach}</p>
+                    <fieldset class="field">
+                        <legend>Stage</legend>
+                        <div class="seg">
+                            <label :for={option in IncidentView.stageOptions} :key={option.value}><input type="radio" name="stage" value={option.value} checked={option.value == chosenStage}>{option.label}</label>
+                        </div>
+                        <div :if={!stageErrors.isEmpty} class="field-errors" role="alert">
+                            <p :for={error in stageErrors} :key={error} class="field-error">{error}</p>
+                        </div>
+                    </fieldset>
+                    <div class="field"><.textarea field={publicValues["message"]} label="Message" hint="Written for your customers: no internal names or details." rows={3} maxLength={1000} /></div>
+                    <div class="form-foot">
+                        <button class="btn primary" type="submit">Publish</button>
+                    </div>
+                </form>
             </div>
-        </form>
+        </section>
     </div>
 
-    <p class="room-end" :if={canAct && !incident.isRecovered}>
-        <a class="btn small danger" href={closePath} esw-patch>Close without recovery…</a>
-    </p>
+    <div class="take-dock" :if={canTakeFirst}>
+        <button class="btn take lg" type="button" esw-click="take">Take the incident</button>
+    </div>
+
+    <.modal :if={handoverForm != nil} id="handover-modal" title="Hand over the incident" close={roomPath}>
+        <form class="form-stack" method="post" esw-submit="handover">
+            <p class="form-error" role="alert" :for={message in handoverRefusals} :key={message}>{message}</p>
+            <p class="muted">It becomes theirs: they get an email with the link to this room, and the timeline says who handed it to whom.</p>
+            <div class="field"><.select field={handoverValues["to"]} label="Hand it to" options={handoverOptions} /></div>
+            <div class="field"><.textarea field={handoverValues["note"]} label="What they need to know" hint="Optional. Kept in the timeline as an internal note, and sent in the email." rows={3} maxLength={2000} /></div>
+            <div class="modal-actions">
+                <a class="btn" href={roomPath} esw-patch>Cancel</a>
+                <button class="btn primary" type="submit">Hand over</button>
+            </div>
+        </form>
+    </.modal>
 
     <.modal :if={closeForm != nil} id="incident-modal" title={closeTitle} close={roomPath}>
         <form class="form-stack" method="post" esw-submit="close">

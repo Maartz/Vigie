@@ -68,7 +68,7 @@ func railOrder() async throws {
         #expect(rail.unowned == 2)
         #expect(rail.monitors == 4)
         #expect(rail.tickets[0].escalatesAt == shop.startedAt.addingTimeInterval(15 * 60))
-        #expect(rail.tickets[2].assignee == "rex@vigie.test")
+        #expect(rail.tickets[2].assignee?.email == "rex@vigie.test")
         #expect(rail.tickets[2].escalatesAt == nil)
 
         // Recovered, Shop leaves the rail; without escalation, nothing burns.
@@ -80,7 +80,7 @@ func railOrder() async throws {
     }
 }
 
-@Test("Only a responder's rail offers Take, on the incidents nobody has; their own says You")
+@Test("Only the rail of those who act offers Take, on the incidents nobody has; their own says You")
 func railTake() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let outage = try await Outage(repo)
@@ -91,13 +91,19 @@ func railTake() async throws {
         #expect(rex.contains(#"action="/incidents/\#(shop.id)/take""#))
         #expect(rex.contains(tag))
         #expect(rex.contains("3 down"))
-        #expect(rex.contains("2 nobody has"))
+        #expect(rex.contains("2 not taken yet"))
         #expect(rex.contains("<span>You</span>"))
 
+        // The escalation alerts the admins: their rail offers Take too.
         let ada = NowRailView(rail: try await outage.rail(outage.ada), csrfTag: tag).render()
-        #expect(!ada.contains("/take"))
-        #expect(ada.contains("Nobody yet"))
+        #expect(ada.contains(#"action="/incidents/\#(shop.id)/take""#))
         #expect(ada.contains("<span>rex</span>"))
+
+        let olive = try await makeUser("olive@vigie.test", in: repo)
+        try await addMember(olive, to: outage.acme, role: .observer, in: repo)
+        let observer = NowRailView(rail: try await outage.rail(olive), csrfTag: tag).render()
+        #expect(!observer.contains("/take"))
+        #expect(observer.contains("Nobody yet"))
         // The stream sends it on one line: an event's data can't hold a line break.
         #expect(!RailController.render(try await outage.rail(outage.rex), csrfTag: tag).contains("\n"))
     }
@@ -108,6 +114,11 @@ func railFaces() {
     let calm = NowRailView(rail: NowRail(monitors: 12, maintenance: 2), csrfTag: "").render()
     #expect(calm.contains("All up"))
     #expect(calm.contains("12 monitors, 2 in maintenance"))
+    // Down, but its responder closed the incident without recovery.
+    let quiet = NowRailView(rail: NowRail(monitors: 12, down: 1), csrfTag: "").render()
+    #expect(quiet.contains(#"<span class="g down" aria-hidden="true"></span><span class="n">1 down</span>"#))
+    #expect(quiet.contains("No incident open: closed without recovery"))
+    #expect(!quiet.contains("All up"))
 
     let tickets = (1 ... 5).map { index in
         var monitor = Monitor()
@@ -186,6 +197,14 @@ func railChanges() async throws {
         let tally = Tally()
         let token = vigiePubSub.subscribe(NowRail.topic(outage.acme.id)) { _ in await tally.add() }
         defer { vigiePubSub.unsubscribe(token) }
+        // The monitors list, which says who has each incident too. A live page's events all
+        // travel on Roost's one topic, "roost.live", with theirs in the payload (FRICTIONS #80).
+        let lists = Tally()
+        let listTopic = MonitorEvent.topic(outage.acme.id)
+        let listToken = vigiePubSub.subscribe("roost.live") { message in
+            if message.payload["topic"] as? String == listTopic { await lists.add() }
+        }
+        defer { vigiePubSub.unsubscribe(listToken) }
 
         try await outage.record("down", for: outage.shop)
         #expect(await tally.count == 0)
@@ -199,8 +218,37 @@ func railChanges() async throws {
         let reopened = try await outage.incident(of: outage.shop)
         #expect(await tally.count == 3)
         let later = reopened.startedAt.addingTimeInterval(16 * 60)
+        let listed = await lists.count
         #expect(try await Escalation.escalate(reopened.id, now: later, repo: repo, mailer: TestDelivery(), jobs: nil) == .escalated)
         #expect(await tally.count == 4)
+        let relisted = await lists.count
+        #expect(relisted == listed + 1)
         #expect(try await outage.rail(outage.ada).tickets.first { $0.incident.id == reopened.id }?.escalated == true)
+    }
+}
+
+@Test("The list shows the down monitors as the rail orders them, and who has each")
+func listSaysWhoHasIt() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let outage = try await Outage(repo)
+        let names = { (html: String) in html.matches(of: /class="mon-name"[^>]*>([^<]+)</).map { String($0.1) } }
+
+        let list = try await connect(MonitorsLive(), at: "/monitors", as: outage.rex, in: outage.acme.id, repo: repo)
+        var html = await list.html
+        #expect(names(html) == ["Shop", "API", "Blog", "Docs"])
+        #expect(html.matches(of: /2 not taken yet/).count == 2)
+        #expect(html.matches(of: /<b>Nobody yet<\/b>/).count == 2)
+        #expect(html.matches(of: /Alerts the admins at <time/).count == 2)
+        #expect(html.contains("<b>You</b>"))
+        #expect(html.contains("Took it at <time"))
+
+        // Sam takes Shop: Ada's list says so, and Shop goes after API, which nobody has.
+        try await outage.context(outage.sam).take(outage.incident(of: outage.shop).id)
+        let ada = try await connect(MonitorsLive(), at: "/monitors", as: outage.ada, in: outage.acme.id, repo: repo)
+        html = await ada.html
+        #expect(names(html) == ["API", "Shop", "Blog", "Docs"])
+        #expect(html.contains("<b>sam@vigie.test</b>"))
+        #expect(html.contains("<b>rex@vigie.test</b>"))
+        #expect(html.contains("1 not taken yet"))
     }
 }

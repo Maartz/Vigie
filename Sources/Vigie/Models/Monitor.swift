@@ -23,6 +23,12 @@ struct Monitor {
 
     /// When it left the list. Vigie no longer checks it; its history stays.
     @Column var archivedAt: Date?
+
+    /// false keeps it off the public status page; nil shows it, as true does. Optional so
+    /// that a form may leave it out (FRICTIONS #49).
+    @Column var onStatusPage: Bool?
+    /// What customers read on the status page; nil for the monitor's own name.
+    @Column var publicName: String?
 }
 
 extension Monitor {
@@ -32,6 +38,15 @@ extension Monitor {
 
     var isHeartbeat: Bool {
         kind == "heartbeat"
+    }
+
+    var isPublic: Bool {
+        onStatusPage != false
+    }
+
+    /// Its name on the status page and in the updates' emails.
+    var publicTitle: String {
+        publicName ?? name
     }
 
     var deadline: Date? {

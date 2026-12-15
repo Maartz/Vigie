@@ -32,7 +32,7 @@ private func journey(_ app: TestApp<Vigie>, repo: any Repo, ada adaEmail: String
     let form = try await ada.get("/auth/register")
     #expect(try await app.unroutedLinks(in: form) == [])
     let signedUp = try await ada.post("/auth/register", form: [
-        "email": adaEmail, "password": "a-long-password", "organization": "Acme", "_csrf_token": csrf(form),
+        "name": "Test person", "email": adaEmail, "password": "a-long-password", "organization": "Acme", "_csrf_token": csrf(form),
     ])
     #expect(signedUp.header("Location") == "/monitors")
     let list = try await ada.get("/monitors")
@@ -86,12 +86,18 @@ private func journey(_ app: TestApp<Vigie>, repo: any Repo, ada adaEmail: String
     #expect(app.jobs.failedAttempts(SendWebhookJob.self) == SendWebhookJob.retryStrategy.maxAttempts)
     #expect(try await repo.query(Check.self).where { $0.monitorId == id }.all().map(\.status) == ["down", "down"])
 
-    // The monitor's page lists the outage, still going on, and gives its chart both down
-    // checks, with no latency: Chart.js breaks the line there.
+    // The incident is visible before the live connection loads the chart.
     let page = try await ada.get(location).text
     #expect(page.contains("Ongoing"))
-    #expect(page.contains(/esw-hook="LatencyChart" data-points="\[\[\d+,null\],\[\d+,null\]\]" data-since="\d+"/))
-    #expect(page.contains("No answer yet"))
+    #expect(page.contains("Loading latency…"))
+    #expect(page.contains(#"esw-hook="LatencyChart" data-points="""#))
+    let detail = try await connect(
+        MonitorLive(), at: location, as: owner, in: acme.id, repo: repo, parameters: ["id": id.uuidString]
+    )
+    let connected = await detail.html
+    #expect(connected.contains(/data-points="\[\[\d+,null\]\]" data-since="\d+"/))
+    #expect(connected.contains("No answer yet"))
+    await detail.close()
 
     // Anyone can read the organization's public page, no account needed.
     let status = try await app.browser().get("/status/\(acme.id)")
@@ -106,7 +112,7 @@ private func journey(_ app: TestApp<Vigie>, repo: any Repo, ada adaEmail: String
     let bob = app.browser()
     let bobForm = try await bob.get("/auth/register")
     _ = try await bob.post("/auth/register", form: [
-        "email": bobEmail, "password": "another-password", "organization": "Bob's shop", "_csrf_token": csrf(bobForm),
+        "name": "Test person", "email": bobEmail, "password": "another-password", "organization": "Bob's shop", "_csrf_token": csrf(bobForm),
     ])
     let bobToken = try csrf(await bob.get("/monitors/new"))
     #expect(try await bob.get(location).status.code == 404)

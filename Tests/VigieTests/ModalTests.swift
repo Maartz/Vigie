@@ -25,7 +25,8 @@ func listOpensModalsFromItsURL() async throws {
 
         let list = try await browser.get("/monitors")
         #expect(try modal(list) == nil)
-        #expect(list.text.contains(#"href="/monitors?peek=\#(shop.id)" esw-patch"#))
+        // A phone opens the page instead (the PhonePages hook).
+        #expect(list.text.contains(#"href="/monitors?peek=\#(shop.id)" data-page="/monitors/\#(shop.id)" esw-patch"#))
         #expect(list.text.contains(#"href="/monitors?new" esw-patch"#))
 
         // A monitor's card: the page's facts, its chart and incidents, then Edit and Archive.

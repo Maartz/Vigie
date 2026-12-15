@@ -97,17 +97,20 @@ func auditPageRights() async throws {
         _ = try await makeMonitor("Shop", for: ada, in: repo)
         let app = try await TestApp(Vigie.self, repository: repo)
 
-        /// Signs in, works in Acme, and returns the monitors page and the audit page.
-        func pages(_ user: User, _ token: String) async throws -> (monitors: TestResponse, audit: TestResponse) {
+        /// Signs in, works in Acme, and returns the organization page and the audit tab.
+        func pages(_ user: User, _ token: String) async throws -> (organization: TestResponse, audit: TestResponse) {
             let browser = app.browser()
             await browser.signIn(user, token: token)
             _ = try await browser.post("/organizations/\(acme.id)/current", form: ["_csrf_token": csrf(browser.get("/monitors"))])
-            return try await (browser.get("/monitors"), browser.get("/audit"))
+            // The log moved under the organization; the old address follows it.
+            #expect(try await browser.get("/audit").header(.location) == "/organization/audit")
+            return try await (browser.get("/organization"), browser.get("/organization/audit"))
         }
 
         let admin = try await pages(ada, adaToken)
         #expect(admin.audit.status.code == 200)
-        #expect(admin.monitors.text.contains(#"href="/audit""#))
+        #expect(admin.organization.text.contains(#"href="/organization/audit""#))
+        #expect(admin.audit.text.contains(#"<a href="/organization/audit" aria-current="page""#))
         // Newest first: the monitor, then the organization.
         let text = admin.audit.text
         let monitor = try #require(text.range(of: "monitor.created"))
@@ -118,11 +121,13 @@ func auditPageRights() async throws {
 
         let observer = try await pages(olive, oliveToken)
         #expect(observer.audit.status.code == 200)
-        #expect(observer.monitors.text.contains(#"href="/audit""#))
+        #expect(observer.organization.text.contains(#"href="/organization/audit""#))
+        // An observer has no API tokens tab.
+        #expect(!observer.audit.text.contains(#"href="/organization/tokens""#))
 
         let responder = try await pages(rex, rexToken)
         #expect(responder.audit.status.code == 403)
-        #expect(!responder.monitors.text.contains(#"href="/audit""#))
+        #expect(!responder.organization.text.contains(#"href="/organization/audit""#))
         await app.shutdown()
     }
 }
@@ -135,7 +140,7 @@ func auditLogIsLive() async throws {
         let olive = try await makeUser("olive@vigie.test", in: repo)
         let olives = try await addMember(olive, to: acme, role: .observer, in: repo).id
         let page = AuditLive()
-        let conn = request("/audit", as: olive, in: acme.id, repo: repo)
+        let conn = request("/organization/audit", as: olive, in: acme.id, repo: repo)
         let state = try await page.mount(conn, context: LiveContext())
         #expect(!page.render(state).html.contains("monitor.created"))
 

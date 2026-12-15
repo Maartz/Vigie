@@ -5,3 +5,8 @@ Package.resolved
 *.xcodeproj
 xcuserdata/
 DerivedData/
+# SourceKit-LSP background indexing drops outputs for plugin-generated sources here
+/*.d
+/*.dia
+/*.swiftdeps
+/*.swiftmodule

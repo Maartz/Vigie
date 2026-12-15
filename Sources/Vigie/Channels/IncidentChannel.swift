@@ -5,7 +5,7 @@ import Roost
 /// they open. The room's actions go through its live page; this channel takes no event.
 struct IncidentChannel: Channel {
     func join(topic: String, payload _: ChannelPayload, socket: ChannelSocket) async throws -> ChannelPayload {
-        guard let userId = (socket.assigns["userID"] as? String).flatMap(UUID.init(uuidString:)),
+        guard let userId = socket.assigns["userID"] as? UUID,
               let repo = socket.assigns["repo"] as? any Repo,
               let incidentId = UUID(uuidString: String(topic.dropFirst("incident:".count))),
               let member = try await Self.member(userId, of: incidentId, in: repo)
@@ -14,6 +14,8 @@ struct IncidentChannel: Channel {
         }
         try await Presence.track(socket, topic: topic, key: userId.uuidString, meta: [
             "email": member.user.email,
+            "name": member.user.displayName,
+            "initials": member.user.person.initials,
             "role": member.role.rawValue,
             "external": member.membership.external,
         ])

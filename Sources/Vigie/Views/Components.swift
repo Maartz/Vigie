@@ -17,9 +17,11 @@ struct StatusPill: ESWComponent {
 /// Previous and next links under a long list, with where the reader is: "26–50 of 120".
 /// `path` is the list's URL, without a query.
 struct Pager: ESWComponent {
+    /// `path` may carry a query already, such as a search: the page joins it.
     static func render(pagination: Pagination, path: String) -> ESWLiveRender {
-        let previous = "\(path)?page=\(pagination.number - 1)"
-        let next = "\(path)?page=\(pagination.number + 1)"
+        let join = path.contains("?") ? "&" : "?"
+        let previous = "\(path)\(join)page=\(pagination.number - 1)"
+        let next = "\(path)\(join)page=\(pagination.number + 1)"
         let range = pagination.range
         let position = "Page \(pagination.number) of \(pagination.pages)"
         return #live("""
@@ -83,6 +85,17 @@ struct Icon: ESWComponent {
         "x": "M18 6 6 18M6 6l12 12",
         "copy": "M9 9h12v12H9zM5 15H3V3h12v2",
         "archive": "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
+        "mail": "M3 6h18v12H3zM3 7l9 6 9-6",
+        "bell": "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0",
+        "lock": "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3",
+        "globe": "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9s1.2-6.5 3.6-9",
+        "chevron": "M9 6l6 6-6 6",
+        "check": "M5 12l5 5 9-10",
+        "out": "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
+        "more": "M5 12h.01M12 12h.01M19 12h.01",
+        "plus": "M12 5v14M5 12h14",
+        "search": "M11 4a7 7 0 1 0 0 14 7 7 0 1 0 0-14zM20 20l-4.2-4.2",
+        "download": "M12 4v11M7 10l5 5 5-5M5 20h14",
     ]
 
     static func render(name: String) -> ESWLiveRender {
@@ -93,24 +106,27 @@ struct Icon: ESWComponent {
     }
 }
 
-/// Each check's latency since `since`. Chart.js draws it in the browser, through the
-/// `LatencyChart` hook in `Public/js/hooks.js`.
+/// An empty attribute keeps the line during a refresh. An explicit [] clears it.
 struct LatencyChart: ESWComponent {
-    static func render(checks: [Check], since: Date) -> ESWLiveRender {
-        let points = points(checks)
-        let from = Int(since.timeIntervalSince1970 * 1000)
-        let summary = "Latency of \(checks.count) checks"
+    static func render(latency: LatencyLoad, monitor: UUID) -> ESWLiveRender {
+        let points: String
+        let since: Int
+        let summary: String
+        switch latency {
+        case .loading:
+            (points, since, summary) = ("", 0, "Loading latency")
+        case .failure:
+            (points, since, summary) = ("[]", 0, "Latency unavailable")
+        case .success(let history):
+            points = history.points
+            since = history.since
+            summary = "Five-minute latency peaks from \(history.count) checks. Gaps include failed checks."
+        }
         return #live("""
-        <div id="latency-chart" class="latency-chart" esw-hook="LatencyChart" data-points={points} data-since={from}>
-          <canvas esw-ignore role="img" aria-label={summary}></canvas>
+        <div id="latency-chart" class="latency-chart" esw-hook="LatencyChart" data-points={points} data-since={since} data-monitor={monitor} role="img" aria-label={summary}>
+          <canvas esw-ignore></canvas>
         </div>
         """)
-    }
-
-    /// Each check as `[milliseconds since 1970, latency]`, in JSON; `null` for a down check.
-    static func points(_ checks: [Check]) -> String {
-        let points = checks.map { [Int($0.createdAt.timeIntervalSince1970 * 1000), $0.latencyMs] }
-        return (try? String(decoding: JSONEncoder().encode(points), as: UTF8.self)) ?? "[]"
     }
 }
 
@@ -123,6 +139,29 @@ extension Date {
     /// The time from this date to `end`, such as how long an incident lasted.
     func elapsed(until end: Date) -> String {
         end.timeIntervalSince(self).spoken
+    }
+
+    /// The time from this date to `end` as a stopwatch shows it, such as "03:13" or
+    /// "1:04:15": the rail's and the war room's clocks, which the browser goes on counting.
+    func stopwatch(until end: Date = .now) -> String {
+        let seconds = Swift.max(0, Int(end.timeIntervalSince(self)))
+        let (hours, minutes, rest) = (seconds / 3600, seconds % 3600 / 60, seconds % 60)
+        let two = { (value: Int) in value < 10 ? "0\(value)" : "\(value)" }
+        return hours > 0 ? "\(hours):\(two(minutes)):\(two(rest))" : "\(two(minutes)):\(two(rest))"
+    }
+
+    /// Milliseconds since 1970, for the browser's clocks.
+    var milliseconds: String {
+        String(Int(timeIntervalSince1970 * 1000))
+    }
+}
+
+extension String {
+    /// An email's initials, for an avatar: "ada.lovelace@acme.test" is "AL".
+    var initials: String {
+        let name = split(separator: "@").first.map(String.init) ?? self
+        let letters = name.split(whereSeparator: { "._+-".contains($0) }).prefix(2).compactMap(\.first)
+        return letters.isEmpty ? "?" : String(letters).uppercased()
     }
 }
 

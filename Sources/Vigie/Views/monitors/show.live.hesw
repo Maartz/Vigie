@@ -1,11 +1,31 @@
-<main class="container narrow">
-    <div class="page-header">
-        <div>
-            <p class="crumbs"><a href="/monitors">Monitors</a></p>
-            <h1>{monitor.name}</h1>
-            <p class="mono">{monitor.target}</p>
+<main class="container narrow monitor-page">
+    <div class="room-head">
+        <div class="room-id">
+            <nav class="crumbs" aria-label="Breadcrumb"><a href="/monitors">Monitors</a><span aria-hidden="true">/</span><span>{monitor.name}</span></nav>
+            <div class="room-title">
+                <h1>{monitor.name}</h1>
+                <.status-pill status={monitor.lastStatus} />
+            </div>
+            <p class="target-line"><span class="mono addr" title={monitor.target}>{monitor.target}</span></p>
         </div>
-        <.status-pill status={monitor.lastStatus} />
+        <div class="header-actions" :if={controls}>
+            <a class="btn" href={"/monitors/\(monitor.id)/edit"}>Edit</a>
+            <details class="more-menu">
+                <summary class="btn icon" aria-label="More actions" title="More actions"><.icon name="more" /></summary>
+                <div class="menu-pop">
+                    <a class="menu-item danger" href={"/monitors/\(monitor.id)?archive"} esw-patch><.icon name="archive" />Archive…</a>
+                </div>
+            </details>
+        </div>
+    </div>
+
+    <div :if={openIncident != nil} class={incidentAlertClass} role="status">
+        <span class={incidentGlyph} aria-hidden="true"></span>
+        <p><strong>{incidentHeadline}</strong> {incidentNote}</p>
+        <div class="incident-actions">
+            <button class="btn take" type="button" :if={canTake} esw-click="take">Take it</button>
+            <a class={warRoomButtonClass} href={warRoomPath}>Open the war room</a>
+        </div>
     </div>
 
     <div class="alert archived" role="status" :if={monitor.isArchived}>
@@ -46,7 +66,7 @@
             <h2>Latency, last 24 h</h2>
             <span class="muted mono">{latencySummary}</span>
         </div>
-        <.latency-chart checks={checks} since={since} />
+        <.latency-chart latency={latencyHistory} monitor={monitor.id} />
     </section>
 
     <section class="card incidents-card">
@@ -66,11 +86,6 @@
         <img src={badgePath} alt={"\(monitor.name) status badge"}>
         <code>{badgeMarkdown}</code>
     </section>
-
-    <div class="actions-row" :if={controls}>
-        <a class="btn" href={"/monitors/\(monitor.id)/edit"}>Edit</a>
-        <a class="btn danger" href={"/monitors/\(monitor.id)?archive"} esw-patch>Archive</a>
-    </div>
 
     <.modal :if={maintenanceForm != nil} id="maintenance-modal" title={"Schedule maintenance on \(monitor.name)"} close={"/monitors/\(monitor.id)"}>
         <form class="form-stack" method="post" esw-submit="maintenance">

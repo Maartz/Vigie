@@ -66,7 +66,7 @@ struct StatusLive: LivePage {
     }
 
     private static func organizationId(_ context: LiveContext) throws -> UUID {
-        guard let id = context.parameters["id"].flatMap(UUID.init(uuidString:)) else {
+        guard let id = context.parameter("id", as: UUID.self) else {
             throw NexusHTTPError(.notFound, message: "No status page here")
         }
 

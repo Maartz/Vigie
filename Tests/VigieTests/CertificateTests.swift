@@ -168,7 +168,7 @@ func certificateOnThePage() {
     monitor.url = "https://shop.example"
     monitor.createdAt = .now
     func page(_ certificate: MonitorCertificate?) -> String {
-        MonitorShowView(monitor: monitor, incidents: [], checks: [], since: .now, certificate: certificate).render().html
+        MonitorShowView(monitor: monitor, incidents: [], certificate: certificate).render().html
     }
     func read(expiringIn days: Double?) -> MonitorCertificate {
         var certificate = MonitorCertificate()

@@ -19,6 +19,8 @@ struct Incident {
     /// nil when Vigie closed it, as the migration did for the incidents before the war room.
     @Column var closedBy: UUID?
     @Column var cause: String?
+    /// What it did to customers, written for the post-mortem once it closed.
+    @Column var impact: String?
 
     var isRecovered: Bool {
         endedAt != nil

@@ -13,6 +13,7 @@ enum IncidentLog {
         entry.body = body
         entry.authorId = author?.user.id
         entry.authorEmail = author?.user.email ?? "Vigie"
+        entry.authorName = author?.user.name
         entry.authorRole = author?.role
         entry.authorExternal = author?.membership.external ?? false
         _ = try await tx.insert(entry)

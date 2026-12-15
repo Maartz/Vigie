@@ -1,7 +1,8 @@
 import Roost
 
-/// What a closed incident leaves behind: its summary, its cause and its timeline, as a
-/// page to print and as a Markdown file. Times are in UTC.
+/// What a closed incident leaves behind, as Google's SRE book lays a post-mortem out: its
+/// summary, its impact on customers, its cause, what it leaves to do, and its timeline; as
+/// a page to print and as a Markdown file. Times are in UTC.
 struct Postmortem: Sendable {
     let incident: Incident
     let monitor: Monitor
@@ -9,9 +10,12 @@ struct Postmortem: Sendable {
     let closer: String
     let closedAt: Date
     let cause: String
+    /// What it did to customers; nil until someone writes it.
+    let impact: String?
+    let followUps: [PostmortemContext.Line]
 
     /// nil while the incident is open: a post-mortem needs its cause.
-    init?(room: IncidentRoom) {
+    init?(room: IncidentRoom, followUps: [PostmortemContext.Line] = []) {
         guard let closedAt = room.incident.closedAt else { return nil }
         incident = room.incident
         monitor = room.monitor
@@ -19,6 +23,17 @@ struct Postmortem: Sendable {
         closer = room.closer ?? "Vigie"
         self.closedAt = closedAt
         cause = room.incident.cause ?? ""
+        impact = room.incident.impact
+        self.followUps = followUps
+    }
+
+    /// "- [x] Alert on the certificate's expiry (Rex Alvarez, done 2026-12-09 10:12 UTC)".
+    static func item(_ line: PostmortemContext.Line) -> String {
+        var details = [line.owner?.displayName ?? "nobody yet"]
+        if let doneAt = line.followUp.doneAt {
+            details.append("done \(UTC.minute(doneAt)) UTC")
+        }
+        return "- [\(line.followUp.isDone ? "x" : " ")] \(line.followUp.title) (\(details.joined(separator: ", ")))"
     }
 
     var title: String {
@@ -54,14 +69,38 @@ struct Postmortem: Sendable {
 
     /// Who had the incident, in turn.
     var takers: String {
-        let takers = entries.filter { $0.kind == .taken }.map(\.authorEmail)
+        let takers = entries.compactMap { entry in
+            switch entry.kind {
+            case .taken: entry.authorDisplay
+            case .handedOver: entry.body
+            default: nil
+            }
+        }
         return takers.isEmpty ? "Nobody" : takers.joined(separator: ", then ")
     }
 
+    struct Participant: Sendable {
+        let name: String?
+        let email: String
+        let role: String?
+
+        /// "Rex Alvarez, rex@acme.test (Responder)".
+        var line: String {
+            let who = name.map { "\($0), \(email)" } ?? email
+            return role.map { "\(who) (\($0))" } ?? who
+        }
+    }
+
     /// Everyone who wrote in the room, once each, in order, with their role.
-    var participants: [String] {
+    var people: [Participant] {
         var seen = Set<String>()
-        return entries.filter { !$0.byVigie && seen.insert($0.authorEmail).inserted }.map(Self.signature)
+        return entries.filter { !$0.byVigie && seen.insert($0.authorEmail).inserted }.map { entry in
+            Participant(name: entry.authorName, email: entry.authorEmail, role: Self.role(of: entry))
+        }
+    }
+
+    var participants: [String] {
+        people.map(\.line)
     }
 
     var alertsDelivered: Int {
@@ -74,14 +113,54 @@ struct Postmortem: Sendable {
         let text: String
     }
 
+    /// The feed, a line per entry, except a run of alert deliveries: one line names their
+    /// recipients, as the war room folds them.
     var timeline: [Line] {
-        entries.map { Line(time: UTC.minute($0.createdAt), author: Self.signature($0), text: $0.sentence(for: monitor)) }
+        var lines: [Line] = []
+        var start = entries.startIndex
+        while start < entries.endIndex {
+            let entry = entries[start]
+            var end = start + 1
+            while entry.kind == .alertDelivered, end < entries.endIndex, entries[end].kind == .alertDelivered {
+                end += 1
+            }
+            let time = UTC.minute(entry.createdAt)
+            if end - start > 1 {
+                let run = entries[start ..< end]
+                lines.append(Line(time: time, author: "Vigie", text: "\(run.count) alerts delivered: " + Self.recipients(run) + "."))
+            } else {
+                lines.append(Line(time: time, author: Self.signature(entry), text: entry.sentence(for: monitor)))
+            }
+            start = end
+        }
+        return lines
     }
 
-    /// "rex@acme.test (Responder, external)", or "Vigie".
+    /// "mail to a@x.test, b@x.test; webhook to hooks.slack.com".
+    static func recipients(_ run: ArraySlice<IncidentEntry>) -> String {
+        var mails: [String] = []
+        var webhooks: [String] = []
+        for body in run.compactMap(\.body) {
+            if body.hasPrefix("Mail delivered to ") {
+                mails.append(String(body.dropFirst("Mail delivered to ".count)))
+            } else if body.hasPrefix("Webhook delivered to ") {
+                webhooks.append(String(body.dropFirst("Webhook delivered to ".count)))
+            }
+        }
+        return [
+            mails.isEmpty ? nil : "mail to " + mails.joined(separator: ", "),
+            webhooks.isEmpty ? nil : "webhook to " + webhooks.joined(separator: ", "),
+        ].compactMap(\.self).joined(separator: "; ")
+    }
+
+    /// "Rex Alvarez (Responder, external)", or "Vigie".
     static func signature(_ entry: IncidentEntry) -> String {
-        guard let role = entry.authorRole else { return entry.authorEmail }
-        return "\(entry.authorEmail) (\(role.rawValue.capitalized)\(entry.authorExternal ? ", external" : ""))"
+        role(of: entry).map { "\(entry.authorDisplay) (\($0))" } ?? entry.authorDisplay
+    }
+
+    /// "Responder, external"; nil for Vigie.
+    static func role(of entry: IncidentEntry) -> String? {
+        entry.authorRole.map { "\($0.rawValue.capitalized)\(entry.authorExternal ? ", external" : "")" }
     }
 
     func markdown(exportedAt: Date = .now) -> String {
@@ -94,8 +173,11 @@ struct Postmortem: Sendable {
             "- **Closed:** \(closed)",
             "- **Taken by:** \(takers)",
             "- **Alerts delivered:** \(alertsDelivered)",
-            "", "## Cause", "", cause, "",
+            "", "## Impact", "", impact ?? "_Not written yet._", "",
+            "## Cause", "", cause, "",
+            "## Follow-ups", "",
         ]
+        lines += followUps.isEmpty ? ["_None yet._", ""] : followUps.map(Self.item) + [""]
         if !participants.isEmpty {
             lines += ["## Who took part", ""] + participants.map { "- \($0)" } + [""]
         }

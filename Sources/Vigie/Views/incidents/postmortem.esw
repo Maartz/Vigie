@@ -13,7 +13,7 @@
 
     <section class="card">
         <dl class="facts">
-            <dt>Monitor</dt><dd><%= postmortem.monitor.name %>, <span class="mono"><%= postmortem.monitor.target %></span></dd>
+            <dt>Monitor</dt><dd><%= postmortem.monitor.name %><span class="mono addr" title="<%= postmortem.monitor.target %>"><%= postmortem.monitor.target %></span></dd>
             <dt>Started</dt><dd><%= postmortem.started %></dd>
             <dt>Recovered</dt><dd><%= postmortem.recovered %></dd>
             <dt>Down for</dt><dd><%= postmortem.downtime %></dd>
@@ -23,16 +23,70 @@
         </dl>
     </section>
 
+    <section class="card" id="impact">
+        <h2>Impact</h2>
+        <% if let impact = postmortem.impact { %>
+        <p class="prose"><%= impact %></p>
+        <% } else { %>
+        <p class="muted">Nobody has written what customers went through yet: who couldn't do what, and for how long.</p>
+        <% } %>
+        <% if canWrite { %>
+        <details class="pm-edit no-print" <%= impactOpen ? "open" : "" %>>
+            <summary><%= postmortem.impact == nil ? "Write the impact" : "Edit the impact" %></summary>
+            <.form action={impactPath} method="post" class="form-stack">
+                <div class="field"><.textarea field={impactValues["impact"]} label="Impact on customers" hint="Such as: 12% of checkouts failed for 31 minutes; no data was lost." rows={4} maxLength={2000} /></div>
+                <div class="actions-row"><.button primary>Save the impact</.button></div>
+            </.form>
+        </details>
+        <% } %>
+    </section>
+
     <section class="card">
         <h2>Cause</h2>
         <p class="prose"><%= postmortem.cause %></p>
     </section>
 
-    <% if !postmortem.participants.isEmpty { %>
+    <section class="card flush" id="follow-ups">
+        <div class="pm-head">
+            <h2 class="card-title">Follow-ups</h2>
+            <span class="muted"><%= followUpSummary %></span>
+        </div>
+        <% if !postmortem.followUps.isEmpty { %>
+        <ul class="follow-ups">
+            <% for line in postmortem.followUps { %>
+            <li class="<%= itemClass(line) %>">
+                <% if canWrite { %>
+                <.form action={togglePath(line)} method="post" class="tick no-print">
+                    <button type="submit" class="tick-box" aria-label="<%= toggleLabel(line) %>" aria-pressed="<%= line.followUp.isDone ? "true" : "false" %>"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></button>
+                </.form>
+                <% } %>
+                <span class="print-only" aria-hidden="true"><%= line.followUp.isDone ? "☑" : "☐" %></span>
+                <div class="follow-up-body">
+                    <p class="follow-up-title"><%= line.followUp.title %></p>
+                    <p class="follow-up-meta"><%= line.owner?.displayName ?? "Nobody yet" %><% if line.followUp.isDone { %> · <%= doneNote(line) %><% } %></p>
+                </div>
+            </li>
+            <% } %>
+        </ul>
+        <% } else { %>
+        <p class="muted pm-empty">What this incident leaves to do, so that it doesn't happen again: each with who does it.</p>
+        <% } %>
+        <% if canWrite { %>
+        <.form action={followUpsPath} method="post" class="follow-up-add no-print">
+            <div class="field grow"><.input field={followUpForm["title"]} label="Follow-up" placeholder="Alert before the certificate expires" maxLength={200} /></div>
+            <div class="field"><.select field={followUpForm["owner"]} label="Who does it" options={ownerOptions} /></div>
+            <.button>Add</.button>
+        </.form>
+        <% } %>
+    </section>
+
+    <% if !postmortem.people.isEmpty { %>
     <section class="card">
         <h2>Who took part</h2>
-        <ul class="plain">
-            <% for participant in postmortem.participants { %><li><%= participant %></li><% } %>
+        <ul class="people">
+            <% for person in postmortem.people { %>
+            <li><b><%= person.name ?? person.email %></b><% if let role = person.role { %> <span class="muted"><%= role %></span><% } %><% if person.name != nil { %><span class="addr muted" title="<%= person.email %>"><%= person.email %></span><% } %></li>
+            <% } %>
         </ul>
     </section>
     <% } %>

@@ -40,7 +40,7 @@ struct InvitationMail {
     /// What the role does, in a sentence.
     static func duty(_ role: Membership.Role) -> String {
         switch role {
-        case .admin: "Admins manage members and monitors, and read the audit log."
+        case .admin: "Admins manage members and monitors, read the audit log, and step in on incidents nobody takes."
         case .responder: "Responders get incident and certificate alerts, manage monitors and handle incidents."
         case .observer: "Observers read monitors, incidents and the audit log, and change nothing."
         }

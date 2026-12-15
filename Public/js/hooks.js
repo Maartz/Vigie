@@ -18,7 +18,7 @@ const LatencyChart = {
           tooltip: {
             callbacks: {
               title: ([item]) => time(item.parsed.x),
-              label: ({ parsed }) => (parsed.y === null ? "Down" : `${parsed.y} ms`),
+              label: ({ parsed }) => (parsed.y === null ? "Down" : `5 min peak: ${parsed.y} ms`),
             },
           },
         },
@@ -31,8 +31,15 @@ const LatencyChart = {
     this.updated();
   },
   updated() {
-    this.chart.data.datasets[0].data = JSON.parse(this.el.dataset.points);
-    this.chart.options.scales.x.min = Number(this.el.dataset.since);
+    const { points, since, monitor } = this.el.dataset;
+    // Keep the line during a refresh, never across a change of monitor.
+    if (!points && this.monitor === monitor) return;
+    this.monitor = monitor;
+    const series = this.chart.data.datasets[0];
+    series.data = JSON.parse(points || "[]");
+    // A new monitor can have several checks and still only one five-minute point.
+    series.pointRadius = series.data.length <= 12 ? 2 : 0;
+    this.chart.options.scales.x.min = Number(since) || Date.now() - 86400000;
     this.chart.options.scales.x.max = Date.now();
     this.chart.update("none");
   },
@@ -164,22 +171,22 @@ const Presence = {
   },
   draw(people) {
     this.el.querySelector(".presence-status").textContent = people.length === 1 ? "1 here now" : `${people.length} here now`;
-    this.el.querySelector(".avatars").replaceChildren(...people.map(({ email, role, external }) => {
-      const label = `${email}, ${capitalized(role)}${external ? ", external" : ""}`;
+    this.el.querySelector(".avatars").replaceChildren(...people.map(({ email, name, role, external, ...meta }) => {
+      const label = `${name ?? email}, ${capitalized(role)}${external ? ", external" : ""}`;
       const item = document.createElement("li");
       item.className = `avatar ${role}`;
       item.title = label;
       const badge = document.createElement("span");
       badge.className = "initials";
       badge.setAttribute("aria-hidden", "true");
-      badge.textContent = initials(email);
-      const name = document.createElement("span");
-      name.className = "avatar-role";
-      name.textContent = capitalized(role) + (external ? " · External" : "");
+      badge.textContent = meta.initials ?? initials(email);
+      const roleLabel = document.createElement("span");
+      roleLabel.className = "avatar-role";
+      roleLabel.textContent = capitalized(role) + (external ? " · External" : "");
       const full = document.createElement("span");
       full.className = "visually-hidden";
       full.textContent = label;
-      item.append(badge, name, full);
+      item.append(badge, roleLabel, full);
       return item;
     }));
   },
@@ -206,18 +213,34 @@ const LocalTime = {
   },
 };
 
-// "for 12 min", counted on between two renders, as Swift's `spoken` says it.
-const Elapsed = {
+// The war room's clocks, each second: how long it has been down, the time now, and how
+// long until Vigie alerts the admins. The server writes the same text, as of its render.
+const two = (value) => String(value).padStart(2, "0");
+
+const RoomClock = {
   mounted() {
     this.tick();
-    this.timer = setInterval(() => this.tick(), 30_000);
+    this.timer = setInterval(() => this.tick(), 1000);
   },
   updated() {
     this.tick();
   },
   tick() {
-    const minutes = Math.max(1, Math.floor((Date.now() - Number(this.el.dataset.since)) / 60_000));
-    this.el.textContent = "for " + (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`);
+    const now = Date.now();
+    for (const clock of this.el.querySelectorAll("[data-clock-since]")) {
+      const seconds = Math.max(0, Math.floor((now - Number(clock.dataset.clockSince)) / 1000));
+      const hours = Math.floor(seconds / 3600);
+      const rest = `${two(Math.floor((seconds % 3600) / 60))}:${two(seconds % 60)}`;
+      clock.textContent = hours > 0 ? `${hours}:${rest}` : rest;
+    }
+    for (const clock of this.el.querySelectorAll("[data-now]")) {
+      clock.textContent = time(now, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+    for (const left of this.el.querySelectorAll("[data-until]")) {
+      const minutes = Math.ceil((Number(left.dataset.until) - now) / 60_000);
+      const soon = left.dataset.format === "in" ? "any moment" : "Any moment";
+      left.textContent = minutes > 0 ? (left.dataset.format === "in" ? `in ${minutes} min` : `${minutes} min left`) : soon;
+    }
   },
   destroyed() {
     clearInterval(this.timer);
@@ -238,5 +261,24 @@ const KeepOpen = {
   },
 };
 
-registerHooks({ Elapsed, KeepOpen, LatencyChart, LocalTime, Modal, Presence, TokenSecret });
+// On a phone the list's names open the monitor's page, not its peek: a modal over a long
+// list is a page that can't scroll back. In the capture phase, before ESW's patch.
+const PhonePages = {
+  mounted() {
+    this.phone = matchMedia("(max-width: 760px)");
+    this.onClick = (event) => {
+      const link = event.target instanceof Element ? event.target.closest("a[data-page]") : null;
+      if (!link || !this.phone.matches || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      location.assign(link.dataset.page);
+    };
+    this.el.addEventListener("click", this.onClick, true);
+  },
+  destroyed() {
+    this.el.removeEventListener("click", this.onClick, true);
+  },
+};
+
+registerHooks({ KeepOpen, LatencyChart, LocalTime, Modal, PhonePages, Presence, RoomClock, TokenSecret });
 

@@ -11,12 +11,14 @@ struct NowRail: Sendable {
     struct Ticket: Sendable {
         let incident: Incident
         let monitor: Monitor
-        /// Its responder's email; nil while nobody has it.
-        let assignee: String?
+        /// Who has it; nil while nobody does.
+        let assignee: Person?
         /// When Vigie alerts the admins if nobody takes it; nil once it did, while someone
         /// has it, or in an organization that doesn't escalate.
         let escalatesAt: Date?
         let escalated: Bool
+        /// When its responder took it.
+        var takenAt: Date? = nil
 
         var isUnowned: Bool {
             assignee == nil
@@ -27,10 +29,12 @@ struct NowRail: Sendable {
     var tickets: [Ticket] = []
     var monitors = 0
     var maintenance = 0
-    /// Whether the reader can take an incident: a responder.
+    /// The monitors down, including those whose incident a responder closed without recovery.
+    var down = 0
+    /// Whether the reader can take an incident: an admin or a responder.
     var canTake = false
-    /// The reader's email, so that their own incidents say "You".
-    var reader: String?
+    /// The reader, so that their own incidents say "You".
+    var reader: UUID?
 
     var unowned: Int {
         tickets.count { $0.isUnowned }
@@ -53,8 +57,9 @@ struct NowRail: Sendable {
         var rail = NowRail(
             monitors: watched.count,
             maintenance: watched.count { $0.lastStatus == Check.maintenance },
+            down: watched.count { $0.lastStatus == "down" },
             canTake: member.can(.actOnIncident),
-            reader: member.user.email
+            reader: member.user.id
         )
         guard !watched.isEmpty else { return rail }
 
@@ -64,13 +69,22 @@ struct NowRail: Sendable {
         guard !incidents.isEmpty else { return rail }
 
         let assignees = incidents.compactMap(\.assigneeId)
-        let emails = assignees.isEmpty ? [:] : Dictionary(
-            uniqueKeysWithValues: try await repo.query(User.self).where { $0.id.in(assignees) }.all().map { ($0.id, $0.email) }
+        let people = assignees.isEmpty ? [:] : Dictionary(
+            uniqueKeysWithValues: try await repo.query(User.self).where { $0.id.in(assignees) }.all().map { ($0.id, $0.person) }
         )
         let escalatedKind = IncidentEntry.Kind.escalated
-        let escalated = Set(try await repo.query(IncidentEntry.self)
-            .where { $0.incidentId.in(incidents.map(\.id)) && $0.kind == escalatedKind }
-            .all().map(\.incidentId))
+        let takenKind = IncidentEntry.Kind.taken
+        let handedKind = IncidentEntry.Kind.handedOver
+        let entries = try await repo.query(IncidentEntry.self)
+            .where { $0.incidentId.in(incidents.map(\.id)) && ($0.kind == escalatedKind || $0.kind == takenKind || $0.kind == handedKind) }
+            .orderBy(\.createdAt, .asc)
+            .all()
+        let escalated = Set(entries.filter { $0.kind == escalatedKind }.map(\.incidentId))
+        // The last take or hand-over: someone may take it from another, or give it.
+        var takenAt: [UUID: Date] = [:]
+        for entry in entries where entry.kind != escalatedKind {
+            takenAt[entry.incidentId] = entry.createdAt
+        }
         let organization = try await repo.get(Organization.self, id: organizationId)
         let byId = Dictionary(uniqueKeysWithValues: watched.map { ($0.id, $0) })
 
@@ -81,8 +95,9 @@ struct NowRail: Sendable {
             let due = incident.assigneeId != nil ? nil : organization?.escalationMinutes
                 .map { incident.startedAt.addingTimeInterval(TimeInterval($0 * 60)) }
             return Ticket(
-                incident: incident, monitor: monitor, assignee: incident.assigneeId.flatMap { emails[$0] },
-                escalatesAt: isEscalated ? nil : due, escalated: isEscalated
+                incident: incident, monitor: monitor, assignee: incident.assigneeId.flatMap { people[$0] },
+                escalatesAt: isEscalated ? nil : due, escalated: isEscalated,
+                takenAt: incident.assigneeId == nil ? nil : takenAt[incident.id]
             )
         }
         .sorted { a, b in

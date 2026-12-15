@@ -7,7 +7,8 @@ import Roost
 /// its monitor goes down again, and `rearm` pushes one for each waiting incident when an
 /// admin changes the delay. The job checks everything again when it runs, so a job that
 /// comes too early or too late does nothing. One due during a maintenance window pushes
-/// itself again for the window's end.
+/// itself again for the window's end. Each minute, `sweep` catches an incident whose job
+/// never ran, such as one lost with the queue or one loaded by the demo seed.
 enum Escalation {
     enum Outcome: Equatable, Sendable {
         case escalated
@@ -47,6 +48,38 @@ enum Escalation {
             guard let delay = delay(of: incident, in: organization, now: now) else { continue }
             try await schedule(incident.id, after: delay, on: jobs)
         }
+    }
+
+    /// The incidents that may be due and that Vigie hasn't escalated: open, still down,
+    /// nobody on them, and older than the shortest delay. `escalate` checks the rest.
+    static func overdue(now: Date = .now, repo: any Repo) async throws -> [UUID] {
+        let shortest = TimeInterval((Organization.escalationChoices.min() ?? 5) * 60)
+        let opened = now.addingTimeInterval(-shortest)
+        let waiting = try await repo.query(Incident.self)
+            .where { $0.closedAt.isNull() && $0.endedAt.isNull() && $0.assigneeId.isNull() && $0.startedAt <= opened }
+            .all()
+        guard !waiting.isEmpty else { return [] }
+        let escalatedKind = IncidentEntry.Kind.escalated
+        let escalated = try await Set(repo.query(IncidentEntry.self)
+            .where { $0.incidentId.in(waiting.map(\.id)) && $0.kind == escalatedKind }
+            .all()
+            .map(\.incidentId))
+        return waiting.map(\.id).filter { !escalated.contains($0) }
+    }
+
+    /// The safety net under the delayed jobs, run each minute: escalates each overdue
+    /// incident that is due. Returns those it escalated.
+    @discardableResult
+    static func sweep(
+        now: Date = .now, repo: any Repo, mailer: any MailDelivery, jobs: (any RoostJobQueue)?
+    ) async throws -> [UUID] {
+        var escalated: [UUID] = []
+        for id in try await overdue(now: now, repo: repo) {
+            if try await escalate(id, now: now, repo: repo, mailer: mailer, jobs: jobs) == .escalated {
+                escalated.append(id)
+            }
+        }
+        return escalated
     }
 
     /// Alerts the admins about `id` if it's due: its delay has passed, its monitor is
@@ -98,7 +131,7 @@ enum Escalation {
 
                 \(alerted)
 
-                War room: \(link)
+                Take it, or hand it to a responder, from the war room: \(link)
                 """,
                 webhookText: "Nobody has taken the \(monitor.name) incident in \(minutes) min: \(link)"
             )
@@ -109,9 +142,9 @@ enum Escalation {
         }
         guard let monitor else { return outcome }
         await IncidentEvent.broadcast(id)
-        // Its ticket on the rail now says the admins know.
-        if let organization = try? await repo.get(Monitor.self, id: monitor)?.organizationId {
-            await NowRail.changed(organization)
+        // Its ticket on the rail, and its row in the list, now say the admins know.
+        if let watched = try? await repo.get(Monitor.self, id: monitor) {
+            await MonitorEvent.broadcast(for: watched)
         }
         try await MonitorAlert.deliverPending(for: monitor, repo: repo, mailer: mailer, jobs: jobs)
         return outcome

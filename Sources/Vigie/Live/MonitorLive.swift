@@ -1,7 +1,7 @@
 import Roost
 
-/// A monitor's page. Admins and responders archive it from `?archive`, and schedule a
-/// maintenance window from `?maintenance`.
+/// A monitor's page. Admins and responders archive it from `?archive`, schedule a
+/// maintenance window from `?maintenance`, and take its incident if nobody has.
 struct MonitorLive: LivePage {
     typealias Info = MonitorEvent
 
@@ -10,6 +10,7 @@ struct MonitorLive: LivePage {
         let monitorId: UUID
         /// `nil` once the reader's membership has ended while the page was open.
         var page: MonitorShowView?
+        var latency: LatencyLoad = .loading
         /// The archive modal's form, while `?archive` opens it.
         var archiveForm: FormValues?
         /// The maintenance modal's form, while `?maintenance` opens it.
@@ -30,7 +31,12 @@ struct MonitorLive: LivePage {
     func mount(_ conn: Connection, context: LiveContext) async throws -> State {
         let id = try Self.monitorId(context)
         let monitors = try await MonitorsContext(conn, monitor: id)
-        return try await State(organizationId: monitors.organizationId, monitorId: id, page: MonitorShowView.load(id, monitors))
+        let page = try await MonitorShowView.load(id, monitors)
+        var state = State(organizationId: monitors.organizationId, monitorId: id, page: page)
+        if context.isConnected {
+            state.latency = await loadLatency(\.latency, for: page.monitor, on: conn)
+        }
+        return state
     }
 
     /// `?archive` and `?maintenance` open their modal for those who manage the monitor.
@@ -69,7 +75,7 @@ struct MonitorLive: LivePage {
             try LiveNavigation.patch(to: path)
         case "end-maintenance":
             guard let member = try await Member.of(conn, in: state.organizationId),
-                  let id = event.values["id"]?.first.flatMap(UUID.init(uuidString:))
+                  let id = event.value("id", as: UUID.self)
             else {
                 throw LiveError.invalidEvent
             }
@@ -93,6 +99,17 @@ struct MonitorLive: LivePage {
             }
             next.page = try await MonitorShowView.load(state.monitorId, monitors)
             try LiveNavigation.patch(to: path)
+        case "take":
+            // Somebody may have taken it since the page showed it: they keep it.
+            guard let incident = state.page?.openIncident, state.page?.canTake == true,
+                  let member = try await Member.of(conn, in: state.organizationId)
+            else { throw LiveError.invalidEvent }
+            do {
+                try await IncidentsContext(member: member, repo: conn.repo()).take(incident.id, onlyIfNobodyHasIt: true)
+            } catch let refusal as ValidationErrors {
+                next.problem = refusal.modelErrors.joined(separator: ". ")
+            }
+            next.page = try await MonitorShowView.load(state.monitorId, MonitorsContext(member: member, repo: conn.repo()))
         case "close-modal":
             try LiveNavigation.patch(to: path)
         default:
@@ -105,14 +122,17 @@ struct MonitorLive: LivePage {
         var next = state
         guard let member = try await Member.of(conn, in: state.organizationId) else {
             next.page = nil
+            next.latency = .success(.empty)
             return next
         }
         next.page = try await MonitorShowView.load(state.monitorId, MonitorsContext(member: member, repo: conn.repo()))
+        next.latency = await loadLatency(\.latency, for: next.page?.monitor, on: conn)
         return next
     }
 
     func render(_ state: State) -> ESWLiveRender {
         guard var page = state.page else { return AccessRemovedView().render() }
+        page.latencyHistory = state.latency
         page.archiveForm = state.archiveForm
         page.maintenanceForm = state.maintenanceForm
         page.problem = state.problem
@@ -120,7 +140,7 @@ struct MonitorLive: LivePage {
     }
 
     private static func monitorId(_ context: LiveContext) throws -> UUID {
-        guard let id = context.parameters["id"].flatMap(UUID.init(uuidString:)) else {
+        guard let id = context.parameter("id", as: UUID.self) else {
             throw NexusHTTPError(.notFound, message: "No monitor here")
         }
         return id

@@ -5,7 +5,7 @@ import Roost
 /// has left.
 func fetchCurrentOrganization() -> Plug {
     { conn in
-        guard let userId = conn.authenticatedUserID.flatMap(UUID.init(uuidString:)) else { return conn }
+        guard let userId = conn.authenticatedUserID(as: UUID.self) else { return conn }
 
         let context = OrganizationsContext(repo: conn.repo())
         let organizations = try await context.organizations(of: userId)

@@ -24,6 +24,8 @@ extension IncidentEntry {
             body ?? "Nobody took the incident in time. Vigie alerted the admins."
         case .published:
             "Published on the status page: \(body ?? "")"
+        case .handedOver:
+            "Handed the incident to \(body ?? "a teammate")."
         }
     }
 }
