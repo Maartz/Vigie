@@ -10,6 +10,10 @@ enum OrganizationModal: Sendable {
     case invite(FormValues)
     case revoke(Invitation)
     case escalation(FormValues)
+    case rotation(FormValues)
+    case removeRotation
+    case cover(FormValues)
+    case channel(FormValues)
     case newToken(FormValues)
     /// The token just created, whose secret shows this once.
     case tokenCreated(name: String, secret: String)
@@ -24,6 +28,8 @@ enum OrganizationModal: Sendable {
         }
         if location.query["new"] != nil {
             self = .newOrganization
+        } else if location.query["cover"] != nil, page.canCover {
+            self = .cover(page.coverForm)
         } else if !page.canManage {
             return nil
         } else if location.query["invite"] != nil {
@@ -36,6 +42,12 @@ enum OrganizationModal: Sendable {
             self = .rename(FormValues(["name": page.organization.name]))
         } else if location.query["escalation"] != nil {
             self = .escalation(FormValues(["minutes": page.organization.escalationMinutes.map(String.init) ?? "off"]))
+        } else if location.query["channel"] != nil {
+            self = .channel(FormValues(["url": page.organization.onCallWebhookUrl ?? ""]))
+        } else if location.query["rotation"] != nil {
+            self = .rotation(page.rotationForm)
+        } else if location.query["remove-rotation"] != nil, page.schedule != nil {
+            self = .removeRotation
         } else if location.query["token"] != nil {
             self = .newToken(FormValues(["access": ApiToken.Access.read.rawValue]))
         } else if let row = location.value("revoke-token", as: UUID.self).flatMap({ id in
@@ -57,15 +69,15 @@ enum OrganizationModal: Sendable {
     var target: Member? {
         switch self {
         case let .role(member, _), let .deactivate(member, _), let .reactivate(member, _): member
-        case .rename, .newOrganization, .invite, .revoke, .escalation, .newToken, .tokenCreated, .revokeToken: nil
+        case .rename, .newOrganization, .invite, .revoke, .escalation, .newToken, .tokenCreated, .revokeToken, .rotation, .removeRotation, .cover, .channel: nil
         }
     }
 
     var form: FormValues {
         switch self {
         case let .rename(form), let .role(_, form), let .deactivate(_, form), let .reactivate(_, form), let .invite(form),
-             let .escalation(form), let .newToken(form): form
-        case .newOrganization, .revoke, .tokenCreated, .revokeToken: FormValues([:])
+             let .escalation(form), let .newToken(form), let .rotation(form), let .cover(form), let .channel(form): form
+             case .newOrganization, .revoke, .tokenCreated, .revokeToken, .removeRotation: FormValues([:])
         }
     }
 
@@ -73,9 +85,12 @@ enum OrganizationModal: Sendable {
     func with(_ form: FormValues) -> OrganizationModal {
         switch self {
         case .rename: .rename(form)
-        case .newOrganization, .revoke, .tokenCreated, .revokeToken: self
+        case .newOrganization, .revoke, .tokenCreated, .revokeToken, .removeRotation: self
         case .newToken: .newToken(form)
         case .invite: .invite(form)
+        case .rotation: .rotation(form)
+        case .cover: .cover(form)
+        case .channel: .channel(form)
         case .escalation: .escalation(form)
         case let .role(member, _): .role(member, form)
         case let .deactivate(member, _): .deactivate(member, form)
@@ -86,10 +101,18 @@ enum OrganizationModal: Sendable {
     /// The same modal on fresh data, or nil if the reader can't use it anymore or its
     /// member changed in a way that ends it.
     func refreshed(in page: OrganizationView) -> OrganizationModal? {
-        if case .newOrganization = self { return self }
+        if case .newOrganization = self {
+            return self
+        }
+        if case .cover = self {
+            return page.canCover ? self : nil
+        }
         guard page.canManage else { return nil }
         if case let .revoke(invitation) = self {
             return page.invitations.first { $0.id == invitation.id }.map(OrganizationModal.revoke)
+        }
+        if case .removeRotation = self {
+            return page.schedule == nil ? nil : self
         }
         if case let .revokeToken(token) = self {
             return page.tokens.first { $0.token.id == token.id }.map { .revokeToken($0.token) }
@@ -120,6 +143,16 @@ struct OrganizationView {
     var noResponder = false
     /// The live API tokens, which only admins see.
     var tokens: [TokenRow] = []
+    /// The on-call rotation, or nil when there is none.
+    var schedule: OnCallSchedule? = nil
+    /// Who can be on call, which only admins see: they place them in the rotation.
+    var eligible: [Teammate] = []
+    /// When the page was read, for who is on call.
+    var now = Date.now
+    /// Who is on call now, covers applied.
+    var onCall: OnCallSchedule.Now? = nil
+    /// The covers that haven't ended, the soonest first.
+    var covers: [OnCallCover] = []
     var modal: OrganizationModal? = nil
     /// The tab open: members, escalation or API tokens.
     var tab = OrganizationTab.members
@@ -145,8 +178,12 @@ struct OrganizationView {
         tab == .members
     }
 
-    var onEscalation: Bool {
-        tab == .escalation
+    var onOnCall: Bool {
+        tab == .onCall
+    }
+
+    var canManageOnCall: Bool {
+        me.can(.manageOnCall)
     }
 
     var onTokens: Bool {
@@ -194,53 +231,133 @@ struct OrganizationView {
         case .newToken?: "New API token"
         case let .tokenCreated(name, _)?: "Token “\(name)” created"
         case let .revokeToken(token)?: "Revoke the token “\(token.name)”?"
+        case .rotation?: schedule == nil ? "Set up the rotation" : "Edit the rotation"
+        case .removeRotation?: "Remove the rotation?"
+        case .cover?: "Cover a shift"
+        case .channel?: "On-call channel"
         case nil: ""
         }
     }
 
     var isRenaming: Bool {
-        if case .rename? = modal { true } else { false }
+        if case .rename? = modal {
+            true
+        } else {
+            false
+        }
     }
 
     var isStarting: Bool {
-        if case .newOrganization? = modal { true } else { false }
+        if case .newOrganization? = modal {
+            true
+        } else {
+            false
+        }
     }
 
     var changingRole: Bool {
-        if case .role? = modal { true } else { false }
+        if case .role? = modal {
+            true
+        } else {
+            false
+        }
     }
 
     var deactivating: Bool {
-        if case .deactivate? = modal { true } else { false }
+        if case .deactivate? = modal {
+            true
+        } else {
+            false
+        }
     }
 
     var reactivating: Bool {
-        if case .reactivate? = modal { true } else { false }
+        if case .reactivate? = modal {
+            true
+        } else {
+            false
+        }
     }
 
     var inviting: Bool {
-        if case .invite? = modal { true } else { false }
+        if case .invite? = modal {
+            true
+        } else {
+            false
+        }
     }
 
     var revoking: Bool {
-        if case .revoke? = modal { true } else { false }
+        if case .revoke? = modal {
+            true
+        } else {
+            false
+        }
     }
 
     var settingEscalation: Bool {
-        if case .escalation? = modal { true } else { false }
+        if case .escalation? = modal {
+            true
+        } else {
+            false
+        }
+    }
+
+    var editingRotation: Bool {
+        if case .rotation? = modal {
+            true
+        } else {
+            false
+        }
+    }
+
+    var removingRotation: Bool {
+        if case .removeRotation? = modal {
+            true
+        } else {
+            false
+        }
+    }
+
+    var coveringShift: Bool {
+        if case .cover? = modal {
+            true
+        } else {
+            false
+        }
+    }
+
+    var settingChannel: Bool {
+        if case .channel? = modal {
+            true
+        } else {
+            false
+        }
     }
 
     var creatingToken: Bool {
-        if case .newToken? = modal { true } else { false }
+        if case .newToken? = modal {
+            true
+        } else {
+            false
+        }
     }
 
     var revokingToken: Bool {
-        if case .revokeToken? = modal { true } else { false }
+        if case .revokeToken? = modal {
+            true
+        } else {
+            false
+        }
     }
 
     /// The secret of the token just created, shown once.
     var createdSecret: String? {
-        if case let .tokenCreated(_, secret)? = modal { secret } else { nil }
+        if case let .tokenCreated(_, secret)? = modal {
+            secret
+        } else {
+            nil
+        }
     }
 
     static let accessOptions = ApiToken.Access.allCases.map { (value: $0.rawValue, label: $0.name) }
@@ -262,9 +379,154 @@ struct OrganizationView {
     /// What happens to an incident nobody takes.
     var escalationText: String {
         guard let minutes = organization.escalationMinutes else {
-            return "Off: Vigie never alerts the admins about an incident nobody takes."
+            return "Off: Vigie never escalates an incident nobody takes."
         }
-        return "When nobody takes an incident within \(minutes) minutes of its opening and its monitor is still down, Vigie alerts the admins by mail, once."
+        let whom = schedule == nil ? "the admins by mail" : "every responder and admin by mail, and texts whoever confirmed a phone"
+        return "When nobody takes an incident within \(minutes) minutes of its opening and its monitor is still down, Vigie alerts \(whom), once."
+    }
+
+    // MARK: - On call
+
+    /// The shift under way, or nil without a rotation.
+    var shift: OnCallSchedule.Shift? {
+        schedule?.shift(at: now)
+    }
+
+    func name(of userId: UUID) -> String {
+        members.first { $0.user.id == userId }?.user.displayName ?? "A former member"
+    }
+
+    var onCallName: String {
+        onCall.map { name(of: $0.user) } ?? ""
+    }
+
+    /// "Mon 22 Dec, 09:00 CET": when the person on call now hands over.
+    var shiftEnd: String {
+        onCall.map { when($0.until, zone: true) } ?? ""
+    }
+
+    /// "Rex Alvarez", whom the person on call now covers; empty without a cover.
+    var coveredName: String {
+        guard onCall?.cover != nil, let shift else { return "" }
+        return name(of: shift.member)
+    }
+
+    /// "Wed 17 Dec, 18:00", with " CET" if `zone`, in the rotation's time zone.
+    func when(_ date: Date, zone: Bool = false) -> String {
+        OnCallContext.spoken(date, in: schedule?.timeZone ?? TimeZone(identifier: OnCallContext.defaultTimeZone)!, zone: zone)
+    }
+
+    /// The next 14 days, from today's midnight in the rotation's zone; nil without a rotation.
+    var timeline: OnCallTimeline? {
+        schedule.map { OnCallTimeline(schedule: $0, covers: covers, now: now) { name(of: $0) } }
+    }
+
+    var timelineDays: [OnCallTimeline.Day] {
+        timeline?.days ?? []
+    }
+
+    var timelineRows: [OnCallTimeline.Row] {
+        timeline?.rows ?? []
+    }
+
+    /// Where the line that marks now stands.
+    var timelineNowStyle: String {
+        String(format: "--at: %.3f", timeline?.now ?? 0)
+    }
+
+    func dayClass(_ day: OnCallTimeline.Day) -> String {
+        ["tl-day", day.weekend ? "weekend" : "", day.today ? "today" : ""].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// Where the channel posts: only its host, since a webhook's path holds its secret.
+    var channelHost: String? {
+        organization.onCallWebhookUrl.flatMap { URL(string: $0)?.host }
+    }
+
+    /// Responders and admins cover a shift once there is a rotation.
+    var canCover: Bool {
+        schedule != nil && me.can(.actOnIncident)
+    }
+
+    /// The covers, as the On-call tab lists them.
+    var coverRows: [CoverRow] {
+        covers.filter { $0.endsAt > now }.map { cover in
+            let planned = schedule?.shift(at: cover.startsAt)?.member
+            return CoverRow(
+                id: cover.id,
+                who: planned.map { "\(name(of: cover.userId)) for \(name(of: $0))" } ?? name(of: cover.userId),
+                period: "\(when(cover.startsAt)) to \(when(cover.endsAt, zone: true))",
+                removable: OnCallContext.canRemove(cover, as: me)
+            )
+        }
+    }
+
+    /// The cover modal's fields: the reader, from the next hour for 12 hours.
+    var coverForm: FormValues {
+        let zone = schedule?.timeZone ?? TimeZone(identifier: OnCallContext.defaultTimeZone)!
+        let start = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 3600).rounded(.up) * 3600)
+        return FormValues([
+            "user_id": me.user.id.uuidString,
+            "starts_at": OnCallContext.field(start, in: zone),
+            "ends_at": OnCallContext.field(start.addingTimeInterval(12 * 3600), in: zone),
+        ])
+    }
+
+    /// Whom an admin can put on call; others cover a shift themselves.
+    var coverOptions: [(value: String, label: String)] {
+        eligible.map { (value: $0.id.uuidString, label: $0.name) }
+    }
+
+    /// "Times in Europe/Paris, the rotation's time zone."
+    var coverZoneHint: String {
+        "Times in \(schedule?.timeZone.identifier ?? OnCallContext.defaultTimeZone), the rotation's time zone."
+    }
+
+    /// "Mondays at 09:00, Europe/Paris".
+    var rotationText: String {
+        schedule.map(OnCallContext.handoff(of:)) ?? ""
+    }
+
+    /// The rotation's members, in their turn.
+    var rotationOrder: [(id: UUID, name: String)] {
+        (schedule?.members ?? []).map { (id: $0, name: name(of: $0)) }
+    }
+
+    /// Responders and admins who can't be on call yet, for want of a confirmed number.
+    var missingPhones: [Member] {
+        active.filter { $0.role.can(.actOnIncident) && $0.user.phoneConfirmedAt == nil }
+    }
+
+    /// The rotation modal's fields: the rotation as it stands, or, for a new one, Mondays at
+    /// 09:00 in Paris with everyone eligible in turn, by name.
+    var rotationForm: FormValues {
+        var values = ["cadence": "weekly", "weekday": "2", "minute": "09:00", "time_zone": OnCallContext.defaultTimeZone]
+        guard let schedule else {
+            for (index, teammate) in eligible.enumerated() {
+                values["place-\(teammate.id)"] = String(index + 1)
+            }
+            return FormValues(values)
+        }
+        values["cadence"] = schedule.cadence.rawValue
+        values["weekday"] = schedule.weekday.map(String.init) ?? "2"
+        values["minute"] = String(format: "%02d:%02d", schedule.minute / 60, schedule.minute % 60)
+        values["time_zone"] = schedule.timeZone.identifier
+        for (index, userId) in schedule.members.enumerated() {
+            values["place-\(userId)"] = String(index + 1)
+        }
+        return FormValues(values)
+    }
+
+    static let cadenceOptions = [(value: "weekly", label: "Every week"), (value: "daily", label: "Every day")]
+
+    /// Monday first; the values are `Calendar`'s, where Sunday is 1.
+    static let weekdayOptions = [2, 3, 4, 5, 6, 7, 1].map { (value: String($0), label: OnCallContext.weekdays[$0 - 1]) }
+
+    static let timeZoneOptions = TimeZone.knownTimeZoneIdentifiers.map { (value: $0, label: $0.replacingOccurrences(of: "_", with: " ")) }
+
+    /// "Not on call", then a place for each eligible person.
+    var placeOptions: [(value: String, label: String)] {
+        [(value: "", label: "Not on call")] + eligible.indices.map { (value: String($0 + 1), label: String($0 + 1)) }
     }
 
     /// "Invited by ada@acme.test · expires Dec 20, 2026", or "Expired".
@@ -313,4 +575,15 @@ struct TokenRow: Sendable {
     var created: String {
         "By \(creator), \(token.createdAt.formatted(date: .abbreviated, time: .omitted))"
     }
+}
+
+/// A cover on the On-call tab.
+struct CoverRow: Sendable {
+    let id: UUID
+    /// "Sam Okafor for Rex Alvarez".
+    let who: String
+    /// "Wed 17 Dec, 18:00 to Thu 18 Dec, 08:00 CET".
+    let period: String
+    /// The reader can remove it: they made it, they cover, or they're admin.
+    let removable: Bool
 }

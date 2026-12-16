@@ -21,7 +21,8 @@ struct DevTextsController: Controller {
         let phone = conn.bodyParams["phone"] ?? ""
         let body = (conn.bodyParams["body"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !phone.isEmpty, !body.isEmpty else { return conn.redirect(to: "/dev/texts") }
-        try await Texts.keep(.incoming, phone: phone, body: body, in: conn.repo())
+        // As a provider would: the reply goes to Vigie, which may answer it.
+        try await OnCallContext.reply(from: phone, body: body, repo: conn.repo())
         return try conn.redirect(to: "/dev/texts#\(DevTextsView.anchor(phone))")
     }
 }

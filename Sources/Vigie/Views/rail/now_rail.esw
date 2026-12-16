@@ -20,14 +20,15 @@
                 <% if let assignee = ticket.assignee { %>
                 <span class="av" aria-hidden="true"><%= initials(assignee) %></span><span><%= who(assignee) %></span>
                 <% } else if ticket.escalated { %>
-                <span class="nobody">Admins alerted</span>
+                <span class="nobody">Escalated</span>
                 <% } else if rail.canTake { %>
+                <% if let paged = ticket.paged { %><span class="paged">Paged <%= paged %></span><% } %>
                 <form method="post" action="/incidents/<%= ticket.incident.id %>/take"><%== csrfTag %><button class="btn take xs" id="take-<%= ticket.incident.id %>" type="submit">Take<span class="visually-hidden"> <%= ticket.monitor.name %></span></button></form>
                 <% } else { %>
-                <span class="nobody">Nobody yet</span>
+                <span class="nobody"><%= nobody(ticket) %></span>
                 <% } %>
             </span>
-            <% if let due = ticket.escalatesAt { %><span class="fuse-line" style="--burnt: <%= burnt(ticket, due) %>" data-fuse-start="<%= ms(ticket.incident.startedAt) %>" data-fuse-end="<%= ms(due) %>" title="Vigie alerts the admins at <%= utc(due) %> UTC if nobody takes it"></span><% } %>
+            <% if let due = ticket.escalatesAt { %><span class="fuse-line" style="--burnt: <%= burnt(ticket, due) %>" data-fuse-start="<%= ms(ticket.incident.startedAt) %>" data-fuse-end="<%= ms(due) %>" title="Vigie escalates at <%= utc(due) %> UTC if nobody takes it"></span><% } %>
         </li>
         <% } %>
         <% if !more.isEmpty { %>

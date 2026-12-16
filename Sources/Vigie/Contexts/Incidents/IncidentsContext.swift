@@ -46,7 +46,8 @@ struct IncidentsContext: Sendable {
             assignee: assignee, closer: closer, escalationMinutes: organization?.escalationMinutes,
             lastStage: lastUpdate?.stage,
             subscribers: StatusPage.subscriberCount(of: monitor.organizationId, repo: repo),
-            teammates: teammates()
+            teammates: teammates(), paged: OnCallContext.paged([id], in: repo)[id],
+            rotation: OnCallContext(member: member, repo: repo).schedule() != nil
         )
     }
 
@@ -66,7 +67,7 @@ struct IncidentsContext: Sendable {
 
     /// The responder takes the incident, from whoever had it; or, `onlyIfNobodyHasIt`, as
     /// the rail's Take does, only if nobody does, for two responders taking it at once.
-    func take(_ id: UUID, onlyIfNobodyHasIt: Bool = false) async throws {
+    func take(_ id: UUID, onlyIfNobodyHasIt: Bool = false, byText: Bool = false) async throws {
         let member = member
         try await write(id) { incident, tx in
             guard incident.assigneeId != member.user.id else { throw Self.refusal("It's already yours") }
@@ -76,7 +77,7 @@ struct IncidentsContext: Sendable {
                 if onlyIfNobodyHasIt { throw Self.refusal("\(previous ?? "Someone") took it first") }
             }
             _ = try await tx.update(Incident.self, id: incident.id, Changes<Incident>().setting(\.assigneeId, to: member.user.id))
-            try await IncidentLog.write(.taken, body: previous, incident: incident.id, by: member, in: tx)
+            try await IncidentLog.write(byText ? .takenByText : .taken, body: previous, incident: incident.id, by: member, in: tx)
         }
     }
 
@@ -233,8 +234,13 @@ struct IncidentRoom: Sendable {
     var subscribers = 0
     /// Who the incident can be handed to.
     var teammates: [Teammate] = []
+    /// Whom Vigie paged about it first, by name.
+    var paged: String? = nil
+    /// Whether the organization has an on-call rotation: escalation then alerts every
+    /// responder and admin, instead of the admins.
+    var rotation = false
 
-    /// When Vigie alerts the admins if nobody takes the incident first, or nil: a responder
+    /// When Vigie escalates if nobody takes the incident first, or nil: a responder
     /// has it, it recovered or closed, it escalated already, or nothing escalates.
     var escalatesAt: Date? {
         guard let minutes = escalationMinutes, incident.assigneeId == nil, !incident.isRecovered, !incident.isClosed,

@@ -38,7 +38,7 @@ enum AuditLog {
     static let actionNames = [
         "organization.created": "Created the organization",
         "organization.renamed": "Renamed the organization",
-        "organization.escalation_changed": "Changed when admins are alerted",
+        "organization.escalation_changed": "Changed when incidents escalate",
         "member.invited": "Invited a member",
         "invitation.accepted": "Joined by invitation",
         "invitation.revoked": "Revoked an invitation",
@@ -54,6 +54,11 @@ enum AuditLog {
         "api_token.created": "Created an API token",
         "api_token.revoked": "Revoked an API token",
         "audit.exported": "Exported the audit log",
+        "on_call.rotation_saved": "Saved the on-call rotation",
+        "on_call.rotation_removed": "Removed the on-call rotation",
+        "on_call.cover_added": "Added an on-call cover",
+        "on_call.cover_removed": "Removed an on-call cover",
+        "on_call.channel_changed": "Changed the on-call channel",
     ]
 
     static func events(of organization: UUID, limit: Int = 200, in repo: any Repo) async throws -> [AuditEvent] {

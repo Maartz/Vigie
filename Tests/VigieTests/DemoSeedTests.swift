@@ -31,12 +31,25 @@ func demoSeed() async throws {
         #expect(monitors.text.contains("Payments webhooks"))
         #expect(monitors.text.contains("1 not taken yet"))
         #expect(monitors.text.contains(#"class="why hold">In maintenance<span> until"#))
+        #expect(monitors.text.contains("On call: "))
+        #expect(monitors.text.contains("Paged Rex Alvarez"))
+
+        // The rotation, its 14 days, both covers, and the texts.
+        let onCall = try await ada.get("/organization/on-call")
+        #expect(onCall.status == .ok)
+        for name in ["Rex Alvarez", "Sam Whitfield", "Léa Fontaine", "Max Keller"] {
+            #expect(onCall.text.contains(#"<span class="tl-name">\#(name)</span>"#))
+        }
+        #expect(onCall.text.contains("Sam Whitfield for Rex Alvarez"))
+        #expect(onCall.text.contains("Léa Fontaine for Sam Whitfield"))
+        #expect(try await ada.get("/dev/texts").text.contains("Payments webhooks is down (Connection refused). Reply 1 to take it."))
 
         let checkout = "f0000000-0000-4000-8000-000000000001"
         let room = try await ada.get("/incidents/\(checkout)")
         #expect(room.status == .ok)
         #expect(room.text.contains("A faulty deploy took down part of checkout."))
-        #expect(room.text.contains("4 alerts delivered"))
+        // Rex was on call: Vigie mailed and texted him only.
+        #expect(room.text.contains("2 alerts delivered"))
 
         let paymentsOutage = "f0000000-0000-4000-8000-000000000006"
         let postmortem = try await ada.get("/incidents/\(paymentsOutage)/postmortem")
@@ -54,6 +67,7 @@ func demoSeed() async throws {
         let audit = try await ada.get("/organization/audit")
         #expect(audit.status == .ok)
         #expect(audit.text.contains("Replaced by Payments webhooks"))
+        #expect(audit.text.contains("Saved the on-call rotation"))
     }
 }
 

@@ -89,7 +89,9 @@ struct UptimeContext {
             let afterMaintenance = previous == Check.maintenance
             // A window that ends on a site that answers is no news, unless an incident recovered.
             if afterMaintenance, status == "up", incident == nil { return (incident, escalation, false, changed) }
-            let recipients = try await OrganizationsContext(repo: tx).responderEmails(of: current.organizationId)
+            let (recipients, texts, textBody) = try await Self.page(
+                about: current, status: status, failure: failure, incident: incident, in: tx
+            )
             let link = try incident.map { "War room: \(try Roost.url("/incidents/\($0)"))" } ?? Roost.url("/monitors")
             let change = afterMaintenance ? "is \(status) after its maintenance window" : "went from \(previous) to \(status)"
             // Why it's down, or how long it was.
@@ -106,7 +108,8 @@ struct UptimeContext {
                 for: current, incident: incident, recipients: recipients, webhooks: webhooks, in: tx,
                 subject: "\(current.name) is \(status)",
                 body: "\(current.name) (\(current.target)) \(change).\n" + (detail.map { "\($0.line)\n" } ?? "") + "\n\(link)",
-                webhookText: "\(current.name) is \(status): \(current.target)" + (detail.map { " (\($0.note))" } ?? "")
+                webhookText: "\(current.name) is \(status): \(current.target)" + (detail.map { " (\($0.note))" } ?? ""),
+                texts: texts, textBody: textBody
             )
             return (incident, escalation, false, changed)
         }
@@ -129,6 +132,35 @@ struct UptimeContext {
             throw escalationFailure
         }
         return settling
+    }
+
+    /// Who hears of a status change. With someone on call who can be paged: going down
+    /// mails and texts them, coming back mails them and whoever has the incident. Otherwise
+    /// every responder gets the mail, as without a rotation, and the feed says who couldn't
+    /// be paged.
+    private static func page(
+        about monitor: Monitor, status: String, failure: String?, incident: UUID?, in tx: any Repo
+    ) async throws -> (recipients: [String], texts: [(user: UUID, phone: String)], textBody: String?) {
+        switch try await OnCallContext(organizationId: monitor.organizationId, repo: tx).paging() {
+        case let .onCall(user):
+            var recipients = [user.email]
+            if status == "up", let incident, let assigneeId = try await tx.get(Incident.self, id: incident)?.assigneeId,
+               assigneeId != user.id, let assignee = try await tx.get(User.self, id: assigneeId) {
+                recipients.append(assignee.email)
+            }
+            guard status == "down", let incident, let phone = user.phone else { return (recipients, [], nil) }
+            let text = Texts.fit(name: monitor.name, detail: failure) { name, detail in
+                "Vigie: \(name) is down" + (detail.map { " (\($0))" } ?? "") + ". Reply 1 to take it."
+            }
+            return (recipients, [(user: user.id, phone: phone)], "\(text) \(try Roost.url("/incidents/\(incident)"))")
+        case let .everyone(unreachable):
+            if let unreachable, status == "down", let incident {
+                try await IncidentLog.write(
+                    .note, body: "\(unreachable.displayName) is on call but can't be paged: alerted every responder.", incident: incident, in: tx
+                )
+            }
+            return (try await OrganizationsContext(repo: tx).responderEmails(of: monitor.organizationId), [], nil)
+        }
     }
 
     /// A cron job's ping: the heartbeat with this token is up. Nil when no heartbeat has it.

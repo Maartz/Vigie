@@ -26,7 +26,7 @@ struct AuditFilter: Sendable, Equatable {
             case .monitors: ["monitor."]
             case .maintenance: ["maintenance."]
             case .tokens: ["api_token."]
-            case .organization: ["organization.", "audit."]
+            case .organization: ["organization.", "on_call.", "audit."]
             }
         }
     }

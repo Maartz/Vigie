@@ -43,6 +43,20 @@ enum Texts {
         return result
     }
 
+    /// `make(name, detail)` in ASCII and at most `limit` characters, for a text whose link
+    /// follows: without the detail if it's too long, then with the name shortened.
+    static func fit(
+        name: String, detail: String?, limit: Int = 160, _ make: (_ name: String, _ detail: String?) -> String
+    ) -> String {
+        let full = ascii(make(name, detail))
+        if full.count <= limit { return full }
+        let plain = ascii(make(name, nil))
+        if plain.count <= limit { return plain }
+        let short = ascii(name)
+        let keep = max(1, short.count - (plain.count - limit) - 3)
+        return ascii(make(String(short.prefix(keep)) + "...", nil))
+    }
+
     private static let replacements: [Character: String] = [
         "\u{2018}": "'", "\u{2019}": "'", "\u{201C}": "\"", "\u{201D}": "\"",
         "\u{2013}": "-", "\u{2014}": "-", "\u{2026}": "...", "\u{00A0}": " ",

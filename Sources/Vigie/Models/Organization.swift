@@ -11,4 +11,8 @@ struct Organization {
     /// How long after an incident opens Vigie alerts the admins, if nobody has taken it and
     /// its monitor is still down. nil: never.
     @Column var escalationMinutes: Int? = 15
+    /// A Slack or Discord webhook that hears of on-call handoffs and covers.
+    @Column var onCallWebhookUrl: String?
+    /// Whom the channel last heard was on call.
+    @Column var onCallAnnouncedUserId: UUID?
 }

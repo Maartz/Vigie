@@ -15,6 +15,8 @@ out = sys.argv[1] if len(sys.argv) > 1 else str(pathlib.Path(__file__).resolve()
 password_hash = "pbkdf2-sha256$600000$VumWToImLJbq6qA2v8ptfTk3jKosspX_2ewgaSz2iB4$q-HPfH8HZHGPs49o2QcjRFnQYsJ4qAKYyijg_BEB4mE"
 
 ACME = "a0000000-0000-4000-8000-000000000001"
+ROTATION_ID = "b0000000-0000-4000-8000-000000000001"
+def cid(n): return f"b0000000-0000-4000-8000-{n + 100:012d}"
 def uid(n): return f"d0000000-0000-4000-8000-{n:012d}"
 def mid(n): return f"e0000000-0000-4000-8000-{n:012d}"
 def iid(n): return f"f0000000-0000-4000-8000-{n:012d}"
@@ -38,6 +40,21 @@ ROLE = {key: role for key, _e, role, _x, _d in PEOPLE}
 EXTERNAL = {key: ext for key, _e, _r, ext, _d in PEOPLE}
 # The first alert goes to the responders, as UptimeContext sends it: by email.
 ALERTED = sorted(email for _k, email, role, _x, _d in PEOPLE if role == "responder")
+EMAIL = {key: email for key, email, *_ in PEOPLE}
+
+# On call: Mondays at 09:00 in Paris, in this order. Only a confirmed phone puts someone in
+# the rotation; the numbers are made up, and texts only go to /dev/texts.
+ROTATION = ["rex", "sam", "lea", "max"]
+PHONE = {"rex": "+33600000001", "sam": "+33600000002", "lea": "+33600000003", "max": "+33600000004"}
+# Covers, in Paris time: who, for whom, from, to, created (minutes ago). `handoff` is the
+# last Monday 09:00; `tonight` the next full hour.
+COVERS = [
+    ("sam", "rex", "tonight + interval '2 hours'", "tonight + interval '14 hours'", 40),
+    ("lea", "sam", "handoff + interval '11 days 9 hours'", "handoff + interval '13 days 12 hours'", 35),
+]
+# The incidents that opened after the rotation was set up: Vigie mailed and texted the
+# person on call, Rex, instead of mailing every responder.
+PAGED = {1, 2}
 
 # n, name, kind, base latency (ms), state: up, down, maintenance, heartbeat, archived
 MONITORS = [
@@ -178,6 +195,11 @@ DO $seed$
 DECLARE
     acme constant uuid := '""" + ACME + """';
     t0 constant timestamptz := now();
+    -- In Paris time: the rotation's last handoff half an hour ago or before, Monday 09:00,
+    -- when Rex's turn started (half an hour back, so that he was on call when the open
+    -- incidents started); and the next full hour.
+    handoff timestamp;
+    tonight timestamp;
 BEGIN
     IF EXISTS (SELECT 1 FROM organizations WHERE id = acme) THEN
         RAISE NOTICE 'The demo is already there.';
@@ -263,6 +285,26 @@ add(f"        ('{MON['Mobile backend']}', {ago(60)}, t0 + interval '60 minutes',
 add(f"        ('{MON['Website']}', t0 + interval '3 days', t0 + interval '3 days 1 hour', 'Datacenter move', '{USER['ada']}', t0 - interval '2 days');")
 add("")
 
+add("    -- On call: the phones, the rotation, and two covers.")
+add("    UPDATE users SET phone = p.phone, phone_confirmed_at = created_at + interval '1 day'")
+add("    FROM (VALUES " + ", ".join(f"('{USER[key]}'::uuid, '{phone}')" for key, phone in PHONE.items()) + ") AS p(id, phone)")
+add("    WHERE users.id = p.id;")
+add("    handoff := date_trunc('week', (t0 - interval '30 minutes') AT TIME ZONE 'Europe/Paris') + interval '9 hours';")
+add("    IF handoff > (t0 - interval '30 minutes') AT TIME ZONE 'Europe/Paris' THEN")
+add("        handoff := handoff - interval '7 days';")
+add("    END IF;")
+add("    tonight := date_trunc('hour', t0 AT TIME ZONE 'Europe/Paris') + interval '1 hour';")
+add("    INSERT INTO rotations (id, organization_id, cadence, weekday, minute, time_zone, starts_at, updated_at)")
+add(f"        VALUES ('{ROTATION_ID}', acme, 'weekly', 2, 540, 'Europe/Paris', handoff AT TIME ZONE 'Europe/Paris', {ago(50)});")
+add("    INSERT INTO rotation_members (rotation_id, user_id, position) VALUES")
+add(",\n".join(f"        ('{ROTATION_ID}', '{USER[key]}', {i})" for i, key in enumerate(ROTATION)) + ";")
+add("    INSERT INTO on_call_covers (id, organization_id, user_id, starts_at, ends_at, created_by, created_at) VALUES")
+add(",\n".join(
+    f"        ('{cid(i)}', acme, '{USER[who]}', ({start}) AT TIME ZONE 'Europe/Paris', ({end}) AT TIME ZONE 'Europe/Paris', '{USER[who]}', {ago(created)})"
+    for i, (who, _for, start, end, created) in enumerate(COVERS)
+) + ";")
+add("")
+
 add("    -- Incidents, then their feeds and status page updates.")
 add("    INSERT INTO incidents (id, monitor_id, started_at, ended_at, assignee_id, closed_at, closed_by, cause, created_at, updated_at) VALUES")
 rows = []
@@ -305,9 +347,14 @@ add("")
 entries = []
 for n, monitor, start, lasted, assignee, closed, closer, cause, feed in INCIDENTS:
     items = list(feed)
-    # Vigie mails each responder and admin a few seconds after the incident opens.
-    for index, email in enumerate(ALERTED):
-        items.append((0.3 + index * 0.05, "alert_delivered", None, f"Mail delivered to {email}"))
+    if n in PAGED:
+        # The person on call gets a mail and a text.
+        items.append((0.3, "alert_delivered", None, f"Mail delivered to {EMAIL['rex']}"))
+        items.append((0.35, "alert_delivered", None, f"Texted {NAME['rex']} at {PHONE['rex']}"))
+    else:
+        # Before the rotation, Vigie mailed each responder a few seconds after the incident opened.
+        for index, email in enumerate(ALERTED):
+            items.append((0.3 + index * 0.05, "alert_delivered", None, f"Mail delivered to {email}"))
     if closed is not None:
         items.append((closed, "closed", closer, cause))
     for at, kind, author, body in items:
@@ -336,6 +383,21 @@ for n, monitor, start, *_rest, feed in INCIDENTS:
 add(",\n".join(rows) + ";")
 add("")
 
+add("    -- The texts Vigie sent Rex, as /dev/texts shows them, and whom each incident paged.")
+add("    INSERT INTO pages (incident_id, user_id, phone, created_at) VALUES")
+add(",\n".join(
+    f"        ('{iid(n)}', '{USER['rex']}', '{PHONE['rex']}', t0 - interval '{round((start - 0.35) * 60)} seconds')"
+    for n, _m, start, *_ in INCIDENTS if n in PAGED
+) + ";")
+add("    INSERT INTO text_messages (direction, phone, body, created_at) VALUES")
+add(",\n".join(
+    f"        ('out', '{PHONE['rex']}', "
+    + q(f"Vigie: {monitor} is down (Connection refused). Reply 1 to take it. http://127.0.0.1:8080/incidents/{iid(n)}")
+    + f", t0 - interval '{round((start - 0.35) * 60)} seconds')"
+    for n, monitor, start, *_ in INCIDENTS if n in PAGED
+) + ";")
+add("")
+
 add("    -- The audit log's first lines.")
 add("    INSERT INTO audit_events (organization_id, actor_id, actor_email, action, subject_type, subject_id, details, reason, created_at) VALUES")
 rows = [f"        (acme, '{USER['ada']}', 'ada@acme.test', 'organization.created', 'organization', acme::text, '{{\"name\":\"Acme Cloud\"}}', NULL, t0 - interval '40 days')"]
@@ -346,6 +408,14 @@ rows.append(
     f"        (acme, '{USER['noor']}', 'noor@acme.test', 'maintenance.scheduled', 'monitor', '{MON['Mobile backend']}',\n"
     f"         '{{\"monitor\":\"Mobile backend\",\"window\":\"' || to_char(({ago(60)}) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' → '\n"
     f"             || to_char((t0 + interval '60 minutes') AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC\"}}', NULL, t0 - interval '1 day')")
+rows.append(
+    f"        (acme, '{USER['ada']}', 'ada@acme.test', 'on_call.rotation_saved', 'rotation', '{ROTATION_ID}',\n"
+    f"         '{{\"handoff\":\"Mondays at 09:00, Europe/Paris\",\"members\":\"{', '.join(EMAIL[k] for k in ROTATION)}\"}}', NULL, {ago(50)})")
+for i, (who, whom, start, end, created) in enumerate(COVERS):
+    rows.append(
+        f"        (acme, '{USER[who]}', '{EMAIL[who]}', 'on_call.cover_added', 'cover', '{cid(i)}',\n"
+        f"         json_build_object('covers', '{EMAIL[who]}', 'for', '{EMAIL[whom]}', 'from', to_char({start}, 'YYYY-MM-DD HH24:MI'),\n"
+        f"             'to', to_char({end}, 'YYYY-MM-DD HH24:MI') || ', Europe/Paris')::text, NULL, {ago(created)})")
 add(",\n".join(rows) + ";")
 add("END")
 add("$seed$;")

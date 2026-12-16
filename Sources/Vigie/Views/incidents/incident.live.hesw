@@ -55,16 +55,16 @@
                     <dl>
                         <dt>Who has it</dt>
                         <dd :if={hasOwner} class={ownerClass}><span class="av" aria-hidden="true">{ownerInitials}</span><span><span class="addr" title={ownerName}>{ownerName}</span><small :if={takenAt != nil}>Took it at <time datetime={iso(takenAt)} data-local="time">{utc(takenAt)}</time></small></span></dd>
-                        <dd :if={!hasOwner} class="who-big nobody">Nobody yet</dd>
+                        <dd :if={!hasOwner} class="who-big nobody">{nobody}</dd>
                     </dl>
                     <div class="fuse" :if={escalatesAt != nil} style={fuseStyle} data-fuse-start={startedMs} data-fuse-end={escalatesAt?.milliseconds ?? ""}>
                         <div class="fuse-track" aria-hidden="true"><span class="left"></span><span class="spark-dot"></span></div>
                         <p class="fuse-scale"><span><time datetime={startedISO} data-local="time">{utc(incident.startedAt)}</time> opened</span><b data-until={escalatesAt?.milliseconds ?? ""} data-format="left">{minutesLeft}</b><span><time datetime={iso(escalatesAt)} data-local="time">{utc(escalatesAt)}</time> admins</span></p>
                     </div>
-                    <p class="c-esc" :if={escalatesAt != nil && !escalationDue}>Vigie alerts the admins at <time datetime={iso(escalatesAt)} data-local="time">{utc(escalatesAt)}</time> if nobody takes it.</p>
-                    <p class="c-esc" :if={escalatesAt != nil && escalationDue}>Vigie alerts the admins any moment now if nobody takes it.</p>
-                    <p class="c-esc warn" :if={escalated}>Vigie alerted the admins at <time datetime={iso(escalatedAt)} data-local="time">{utc(escalatedAt)}</time>. Nobody has taken it yet.</p>
-                    <p class="c-esc muted" :if={!hasOwner && escalatesAt == nil && !escalated && !incident.isRecovered}>Vigie doesn't alert the admins: escalation is off.</p>
+                    <p class="c-esc" :if={escalatesAt != nil && !escalationDue}>Vigie alerts {escalatesTo} at <time datetime={iso(escalatesAt)} data-local="time">{utc(escalatesAt)}</time> if nobody takes it.</p>
+                    <p class="c-esc" :if={escalatesAt != nil && escalationDue}>Vigie alerts {escalatesTo} any moment now if nobody takes it.</p>
+                    <p class="c-esc warn" :if={escalated}>Vigie alerted {escalatesTo} at <time datetime={iso(escalatedAt)} data-local="time">{utc(escalatedAt)}</time>. Nobody has taken it yet.</p>
+                    <p class="c-esc muted" :if={!hasOwner && escalatesAt == nil && !escalated && !incident.isRecovered}>Vigie doesn't escalate: escalation is off.</p>
 
                     <div class="c-actions" :if={canAct}>
                         <button class={takeButtonClass} :if={!isMine} type="button" esw-click="take">{takeLabel}</button>
@@ -136,7 +136,7 @@
                     <span class="tl-node" aria-hidden="true"><.icon name="bell" /></span>
                     <div class="tl-body">
                         <p class="tl-head"><strong>Vigie</strong><span>scheduled</span><span class="in" data-until={escalatesAt?.milliseconds ?? ""} data-format="in">{minutesUntil}</span></p>
-                        <p class="tl-text">Alerts the admins if nobody has taken the incident by then.</p>
+                        <p class="tl-text">Alerts {escalatesTo} if nobody has taken the incident by then.</p>
                     </div>
                 </li>
             </ol>

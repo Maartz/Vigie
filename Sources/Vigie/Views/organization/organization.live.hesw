@@ -111,20 +111,87 @@
         </table>
     </section>
 
-    <section class="card escalation-card" :if={onEscalation}>
+    <section class="card oncall-card" :if={onOnCall} aria-labelledby="oncall-title">
+        <h2 id="oncall-title" class="visually-hidden">On call</h2>
+        <dl class="oncall">
+            <div class="oncall-row now" :if={onCall != nil}>
+                <dt>On call now</dt>
+                <dd>
+                    <strong>{onCallName}</strong>
+                    <span class="covering" :if={!coveredName.isEmpty}>covering for {coveredName}</span>
+                    <span class="muted">until {shiftEnd}</span>
+                </dd>
+                <a class="btn small" :if={canCover} href="/organization/on-call?cover" esw-patch>Cover a shift</a>
+            </div>
+        </dl>
+
+        <div class="timeline" :if={schedule != nil}>
+            <div class="tl-chart" aria-hidden="true" style={timelineNowStyle}>
+                <div class="tl-days">
+                    <span :for={day in timelineDays} :key={day.id} class={dayClass(day)}>{day.label}</span>
+                </div>
+                <div class="tl-row" :for={row in timelineRows} :key={row.id}>
+                    <span class="tl-name">{row.name}</span>
+                    <div class="tl-track">
+                        <span :for={bar in row.bars} :key={bar.id} class={bar.cover ? "tl-bar cover" : "tl-bar"} style={bar.style} title={bar.title}></span>
+                    </div>
+                </div>
+                <span class="tl-now"></span>
+            </div>
+            <ol class="tl-list" aria-label="Who is on call, day by day">
+                <li :for={day in timelineDays} :key={day.id} class={dayClass(day)}><b>{day.label}</b><span>{day.people}</span></li>
+            </ol>
+        </div>
+
+        <dl class="oncall">
+            <div class="oncall-row" :if={!coverRows.isEmpty}>
+                <dt>Covers</dt>
+                <dd>
+                    <ul class="covers">
+                        <li :for={row in coverRows} :key={row.id}>
+                            <span class="cover-who">{row.who}</span>
+                            <span class="muted">{row.period}</span>
+                            <button class="btn small" :if={row.removable} type="button" esw-click="remove-cover" esw-value-id={row.id.uuidString} aria-label={"Remove the cover: \(row.who)"}>Remove</button>
+                        </li>
+                    </ul>
+                </dd>
+            </div>
+            <div class="oncall-row">
+                <dt>Rotation</dt>
+                <dd :if={schedule != nil}>
+                    {rotationText}
+                    <ol class="rotation-order">
+                        <li :for={place in rotationOrder} :key={place.id}>{place.name}</li>
+                    </ol>
+                </dd>
+                <dd :if={schedule == nil} class="muted">None: every responder gets every alert by mail. With a rotation, Vigie texts the person on call first.</dd>
+                <a class="btn small" :if={canManageOnCall && schedule != nil} href="/organization/on-call?rotation" esw-patch>Edit</a>
+                <a class="btn small" :if={canManageOnCall && schedule == nil} href="/organization/on-call?rotation" esw-patch>Set up</a>
+            </div>
+            <div class="oncall-row">
+                <dt>Channel</dt>
+                <dd :if={channelHost != nil}>Handoffs and covers go to <span class="mono">{channelHost ?? ""}</span>.</dd>
+                <dd :if={channelHost == nil} class="muted">None. Vigie can post each handoff and cover to a Slack or Discord channel.</dd>
+                <a class="btn small" :if={canManageOnCall} href="/organization/on-call?channel" esw-patch>{channelHost == nil ? "Set up" : "Change"}</a>
+            </div>
+        </dl>
+    </section>
+
+    <section class="card escalation-card" :if={onOnCall}>
         <div>
             <h2>Escalation</h2>
             <p>{escalationText}</p>
         </div>
-        <a class="btn small" :if={canManage} href="/organization/escalation?escalation" esw-patch>Change</a>
+        <a class="btn small" :if={canManage} href="/organization/on-call?escalation" esw-patch>Change</a>
     </section>
 
-    <section class="card who-card" :if={onEscalation} aria-labelledby="who-title">
+    <section class="card who-card" :if={onOnCall} aria-labelledby="who-title">
         <h2 id="who-title">Who gets alerts</h2>
         <dl class="who-gets">
             <div>
                 <dt><span class="role responder">Responders</span></dt>
-                <dd :if={!responders.isEmpty}>{names(responders)}: every incident and certificate alert, by mail.</dd>
+                <dd :if={!responders.isEmpty && schedule == nil}>{names(responders)}: every incident and certificate alert, by mail.</dd>
+                <dd :if={!responders.isEmpty && schedule != nil}>{names(responders)}: every certificate alert, by mail. An incident goes to whoever is on call, by mail and text, and to everyone when it escalates.</dd>
                 <dd :if={responders.isEmpty} class="down-text">Nobody. Make a member a responder, or invite one.</dd>
             </div>
             <div>
@@ -212,11 +279,69 @@
         </form>
 
         <form :if={settingEscalation} class="form-stack" method="post" esw-submit="escalation">
-            <div class="field"><.select field={form["minutes"]} label="Alert the admins after" options={OrganizationView.escalationOptions} /></div>
+            <div class="field"><.select field={form["minutes"]} label="Escalate after" options={OrganizationView.escalationOptions} /></div>
             <p class="muted">Counted from the incident's opening, for an incident no responder has taken while its monitor is still down. Incidents waiting now follow the new delay.</p>
             <div class="modal-actions">
                 <a class="btn" href={tabPath} esw-patch>Cancel</a>
                 <button class="btn primary" type="submit">Save</button>
+            </div>
+        </form>
+
+        <form :if={editingRotation} class="form-stack rotation-form" method="post" esw-submit="save-rotation">
+            <div class="field-row">
+                <div class="field"><.select field={form["cadence"]} label="Hand over" options={OrganizationView.cadenceOptions} /></div>
+                <div class="field weekday-field"><.select field={form["weekday"]} label="On" options={OrganizationView.weekdayOptions} /></div>
+                <div class="field"><.input field={form["minute"]} label="At" type="time" /></div>
+            </div>
+            <div class="field"><.select field={form["time_zone"]} label="Time zone" options={OrganizationView.timeZoneOptions} /></div>
+            <fieldset class="rotation-places">
+                <legend>Who, in turn</legend>
+                <div class="place-row" :for={teammate in eligible} :key={teammate.id}>
+                    <.select field={form["place-\(teammate.id)"]} label={teammate.name} options={placeOptions} />
+                </div>
+                <p class="muted" :if={eligible.isEmpty}>Nobody can be on call yet: a responder or an admin first confirms a phone number on their account page.</p>
+                <div :if={!form["members"].errors.isEmpty} class="field-errors" role="alert">
+                    <p :for={error in form["members"].errors} :key={error} class="field-error">{error}</p>
+                </div>
+            </fieldset>
+            <p class="muted" :if={!missingPhones.isEmpty}>{names(missingPhones)} can't be on call until they confirm a phone number on their account page.</p>
+            <div class="modal-actions">
+                <a class="btn danger-link" :if={schedule != nil} href="/organization/on-call?remove-rotation" esw-patch>Remove the rotation</a>
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
+                <button class="btn primary" type="submit">Save</button>
+            </div>
+        </form>
+
+        <form :if={coveringShift} class="form-stack" method="post" esw-submit="cover">
+            <div class="field" :if={canManageOnCall}><.select field={form["user_id"]} label="Who covers" options={coverOptions} /></div>
+            <div :if={!canManageOnCall && !form["user_id"].errors.isEmpty} class="field-errors" role="alert">
+                <p :for={error in form["user_id"].errors} :key={error} class="field-error">{error}</p>
+            </div>
+            <div class="field-row two">
+                <div class="field"><.input field={form["starts_at"]} label="From" type="datetime-local" /></div>
+                <div class="field"><.input field={form["ends_at"]} label="To" type="datetime-local" /></div>
+            </div>
+            <p class="muted">{coverZoneHint} Whoever the rotation has then gets no page meanwhile; a newer cover wins where two overlap.</p>
+            <div class="modal-actions">
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
+                <button class="btn primary" type="submit">Cover</button>
+            </div>
+        </form>
+
+        <form :if={settingChannel} class="form-stack" method="post" esw-submit="channel">
+            <div class="field"><.input field={form["url"]} label="Webhook URL" type="url" hint="A Slack incoming webhook, or a Discord channel's webhook. Leave it empty to stop posting." placeholder="https://hooks.slack.com/services/…" /></div>
+            <p class="muted">Vigie posts who takes over at each handoff, and each cover added or removed. Incidents keep going to each monitor's own webhook.</p>
+            <div class="modal-actions">
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
+                <button class="btn primary" type="submit">Save</button>
+            </div>
+        </form>
+
+        <form :if={removingRotation} class="form-stack" method="post" esw-submit="remove-rotation">
+            <p class="muted">Nobody is on call anymore: every responder gets every alert by mail, as before.</p>
+            <div class="modal-actions">
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
+                <button class="btn danger" type="submit">Remove</button>
             </div>
         </form>
 

@@ -19,6 +19,8 @@ struct NowRail: Sendable {
         let escalated: Bool
         /// When its responder took it.
         var takenAt: Date? = nil
+        /// Whom Vigie paged about it, by name, while nobody has it and before it escalates.
+        var paged: String? = nil
 
         var isUnowned: Bool {
             assignee == nil
@@ -75,8 +77,12 @@ struct NowRail: Sendable {
         let escalatedKind = IncidentEntry.Kind.escalated
         let takenKind = IncidentEntry.Kind.taken
         let handedKind = IncidentEntry.Kind.handedOver
+        let textKind = IncidentEntry.Kind.takenByText
         let entries = try await repo.query(IncidentEntry.self)
-            .where { $0.incidentId.in(incidents.map(\.id)) && ($0.kind == escalatedKind || $0.kind == takenKind || $0.kind == handedKind) }
+            .where {
+                $0.incidentId.in(incidents.map(\.id))
+                    && ($0.kind == escalatedKind || $0.kind == takenKind || $0.kind == handedKind || $0.kind == textKind)
+            }
             .orderBy(\.createdAt, .asc)
             .all()
         let escalated = Set(entries.filter { $0.kind == escalatedKind }.map(\.incidentId))
@@ -86,6 +92,7 @@ struct NowRail: Sendable {
             takenAt[entry.incidentId] = entry.createdAt
         }
         let organization = try await repo.get(Organization.self, id: organizationId)
+        let paged = try await OnCallContext.paged(incidents.filter { $0.assigneeId == nil }.map(\.id), in: repo)
         let byId = Dictionary(uniqueKeysWithValues: watched.map { ($0.id, $0) })
 
         rail.tickets = incidents.compactMap { incident in
@@ -97,7 +104,8 @@ struct NowRail: Sendable {
             return Ticket(
                 incident: incident, monitor: monitor, assignee: incident.assigneeId.flatMap { people[$0] },
                 escalatesAt: isEscalated ? nil : due, escalated: isEscalated,
-                takenAt: incident.assigneeId == nil ? nil : takenAt[incident.id]
+                takenAt: incident.assigneeId == nil ? nil : takenAt[incident.id],
+                paged: isEscalated ? nil : paged[incident.id]
             )
         }
         .sorted { a, b in

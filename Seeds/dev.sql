@@ -13,6 +13,11 @@ DO $seed$
 DECLARE
     acme constant uuid := 'a0000000-0000-4000-8000-000000000001';
     t0 constant timestamptz := now();
+    -- In Paris time: the rotation's last handoff half an hour ago or before, Monday 09:00,
+    -- when Rex's turn started (half an hour back, so that he was on call when the open
+    -- incidents started); and the next full hour.
+    handoff timestamp;
+    tonight timestamp;
 BEGIN
     IF EXISTS (SELECT 1 FROM organizations WHERE id = acme) THEN
         RAISE NOTICE 'The demo is already there.';
@@ -123,6 +128,26 @@ BEGIN
         ('e0000000-0000-4000-8000-000000000008', t0 - interval '60 minutes', t0 + interval '60 minutes', 'Database upgrade to PostgreSQL 18', 'd0000000-0000-4000-8000-000000000002', t0 - interval '1 day'),
         ('e0000000-0000-4000-8000-000000000001', t0 + interval '3 days', t0 + interval '3 days 1 hour', 'Datacenter move', 'd0000000-0000-4000-8000-000000000001', t0 - interval '2 days');
 
+    -- On call: the phones, the rotation, and two covers.
+    UPDATE users SET phone = p.phone, phone_confirmed_at = created_at + interval '1 day'
+    FROM (VALUES ('d0000000-0000-4000-8000-000000000003'::uuid, '+33600000001'), ('d0000000-0000-4000-8000-000000000004'::uuid, '+33600000002'), ('d0000000-0000-4000-8000-000000000005'::uuid, '+33600000003'), ('d0000000-0000-4000-8000-000000000007'::uuid, '+33600000004')) AS p(id, phone)
+    WHERE users.id = p.id;
+    handoff := date_trunc('week', (t0 - interval '30 minutes') AT TIME ZONE 'Europe/Paris') + interval '9 hours';
+    IF handoff > (t0 - interval '30 minutes') AT TIME ZONE 'Europe/Paris' THEN
+        handoff := handoff - interval '7 days';
+    END IF;
+    tonight := date_trunc('hour', t0 AT TIME ZONE 'Europe/Paris') + interval '1 hour';
+    INSERT INTO rotations (id, organization_id, cadence, weekday, minute, time_zone, starts_at, updated_at)
+        VALUES ('b0000000-0000-4000-8000-000000000001', acme, 'weekly', 2, 540, 'Europe/Paris', handoff AT TIME ZONE 'Europe/Paris', t0 - interval '50 minutes');
+    INSERT INTO rotation_members (rotation_id, user_id, position) VALUES
+        ('b0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000003', 0),
+        ('b0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000004', 1),
+        ('b0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000005', 2),
+        ('b0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000007', 3);
+    INSERT INTO on_call_covers (id, organization_id, user_id, starts_at, ends_at, created_by, created_at) VALUES
+        ('b0000000-0000-4000-8000-000000000100', acme, 'd0000000-0000-4000-8000-000000000004', (tonight + interval '2 hours') AT TIME ZONE 'Europe/Paris', (tonight + interval '14 hours') AT TIME ZONE 'Europe/Paris', 'd0000000-0000-4000-8000-000000000004', t0 - interval '40 minutes'),
+        ('b0000000-0000-4000-8000-000000000101', acme, 'd0000000-0000-4000-8000-000000000005', (handoff + interval '11 days 9 hours') AT TIME ZONE 'Europe/Paris', (handoff + interval '13 days 12 hours') AT TIME ZONE 'Europe/Paris', 'd0000000-0000-4000-8000-000000000005', t0 - interval '35 minutes');
+
     -- Incidents, then their feeds and status page updates.
     INSERT INTO incidents (id, monitor_id, started_at, ended_at, assignee_id, closed_at, closed_by, cause, created_at, updated_at) VALUES
         ('f0000000-0000-4000-8000-000000000001', 'e0000000-0000-4000-8000-000000000003', t0 - interval '23 minutes', NULL, 'd0000000-0000-4000-8000-000000000003', NULL, NULL, NULL, t0 - interval '23 minutes', t0 - interval '23 minutes'),
@@ -231,20 +256,16 @@ BEGIN
         ('f0000000-0000-4000-8000-000000000003', 'recovered', NULL, NULL, 'Vigie', NULL, NULL, false, t0 - interval '2460 seconds'),
         ('f0000000-0000-4000-8000-000000000003', 'note', 'The index is back. The reindex runs again tonight, on a copy this time.', 'd0000000-0000-4000-8000-000000000005', 'lea@acme.test', 'Léa Fontaine', 'responder', false, t0 - interval '2100 seconds'),
         ('f0000000-0000-4000-8000-000000000001', 'opened', 'Checkout stopped answering: Connection refused.', NULL, 'Vigie', NULL, NULL, false, t0 - interval '1380 seconds'),
-        ('f0000000-0000-4000-8000-000000000001', 'alert_delivered', 'Mail delivered to lea@acme.test', NULL, 'Vigie', NULL, NULL, false, t0 - interval '1362 seconds'),
-        ('f0000000-0000-4000-8000-000000000001', 'alert_delivered', 'Mail delivered to max@partner.test', NULL, 'Vigie', NULL, NULL, false, t0 - interval '1359 seconds'),
-        ('f0000000-0000-4000-8000-000000000001', 'alert_delivered', 'Mail delivered to rex@acme.test', NULL, 'Vigie', NULL, NULL, false, t0 - interval '1356 seconds'),
-        ('f0000000-0000-4000-8000-000000000001', 'alert_delivered', 'Mail delivered to sam@acme.test', NULL, 'Vigie', NULL, NULL, false, t0 - interval '1353 seconds'),
+        ('f0000000-0000-4000-8000-000000000001', 'alert_delivered', 'Mail delivered to rex@acme.test', NULL, 'Vigie', NULL, NULL, false, t0 - interval '1362 seconds'),
+        ('f0000000-0000-4000-8000-000000000001', 'alert_delivered', 'Texted Rex Alvarez at +33600000001', NULL, 'Vigie', NULL, NULL, false, t0 - interval '1359 seconds'),
         ('f0000000-0000-4000-8000-000000000001', 'taken', NULL, 'd0000000-0000-4000-8000-000000000003', 'rex@acme.test', 'Rex Alvarez', 'responder', false, t0 - interval '1200 seconds'),
         ('f0000000-0000-4000-8000-000000000001', 'note', 'Checkout returns 502s. The load balancer marks two of three backends unhealthy.', 'd0000000-0000-4000-8000-000000000003', 'rex@acme.test', 'Rex Alvarez', 'responder', false, t0 - interval '1080 seconds'),
         ('f0000000-0000-4000-8000-000000000001', 'published', 'Investigating. Some customers can''t complete their purchase. We''re looking into it.', 'd0000000-0000-4000-8000-000000000003', 'rex@acme.test', 'Rex Alvarez', 'responder', false, t0 - interval '900 seconds'),
         ('f0000000-0000-4000-8000-000000000001', 'note', 'Backends 2 and 3 ran out of memory after the last deploy. Rolling it back.', 'd0000000-0000-4000-8000-000000000004', 'sam@acme.test', 'Sam Whitfield', 'responder', false, t0 - interval '540 seconds'),
         ('f0000000-0000-4000-8000-000000000001', 'published', 'Identified. A faulty deploy took down part of checkout. We''re rolling it back.', 'd0000000-0000-4000-8000-000000000003', 'rex@acme.test', 'Rex Alvarez', 'responder', false, t0 - interval '360 seconds'),
         ('f0000000-0000-4000-8000-000000000002', 'opened', 'Payments webhooks stopped answering: Connection refused.', NULL, 'Vigie', NULL, NULL, false, t0 - interval '360 seconds'),
-        ('f0000000-0000-4000-8000-000000000002', 'alert_delivered', 'Mail delivered to lea@acme.test', NULL, 'Vigie', NULL, NULL, false, t0 - interval '342 seconds'),
-        ('f0000000-0000-4000-8000-000000000002', 'alert_delivered', 'Mail delivered to max@partner.test', NULL, 'Vigie', NULL, NULL, false, t0 - interval '339 seconds'),
-        ('f0000000-0000-4000-8000-000000000002', 'alert_delivered', 'Mail delivered to rex@acme.test', NULL, 'Vigie', NULL, NULL, false, t0 - interval '336 seconds'),
-        ('f0000000-0000-4000-8000-000000000002', 'alert_delivered', 'Mail delivered to sam@acme.test', NULL, 'Vigie', NULL, NULL, false, t0 - interval '333 seconds');
+        ('f0000000-0000-4000-8000-000000000002', 'alert_delivered', 'Mail delivered to rex@acme.test', NULL, 'Vigie', NULL, NULL, false, t0 - interval '342 seconds'),
+        ('f0000000-0000-4000-8000-000000000002', 'alert_delivered', 'Texted Rex Alvarez at +33600000001', NULL, 'Vigie', NULL, NULL, false, t0 - interval '339 seconds');
 
     INSERT INTO status_updates (incident_id, stage, message, author_id, created_at) VALUES
         ('f0000000-0000-4000-8000-000000000001', 'investigating', 'Some customers can''t complete their purchase. We''re looking into it.', 'd0000000-0000-4000-8000-000000000003', t0 - interval '900 seconds'),
@@ -258,6 +279,14 @@ BEGIN
         ('f0000000-0000-4000-8000-000000000009', 'investigating', 'The mobile app can''t connect.', 'd0000000-0000-4000-8000-000000000003', t0 - interval '1763640 seconds'),
         ('f0000000-0000-4000-8000-000000000009', 'identified', 'An expired certificate blocks the app''s connections. We''re renewing it.', 'd0000000-0000-4000-8000-000000000003', t0 - interval '1762500 seconds'),
         ('f0000000-0000-4000-8000-000000000009', 'resolved', 'The app connects again.', 'd0000000-0000-4000-8000-000000000003', t0 - interval '1761180 seconds');
+
+    -- The texts Vigie sent Rex, as /dev/texts shows them, and whom each incident paged.
+    INSERT INTO pages (incident_id, user_id, phone, created_at) VALUES
+        ('f0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000003', '+33600000001', t0 - interval '1359 seconds'),
+        ('f0000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000003', '+33600000001', t0 - interval '339 seconds');
+    INSERT INTO text_messages (direction, phone, body, created_at) VALUES
+        ('out', '+33600000001', 'Vigie: Checkout is down (Connection refused). Reply 1 to take it. http://127.0.0.1:8080/incidents/f0000000-0000-4000-8000-000000000001', t0 - interval '1359 seconds'),
+        ('out', '+33600000001', 'Vigie: Payments webhooks is down (Connection refused). Reply 1 to take it. http://127.0.0.1:8080/incidents/f0000000-0000-4000-8000-000000000002', t0 - interval '339 seconds');
 
     -- The audit log's first lines.
     INSERT INTO audit_events (organization_id, actor_id, actor_email, action, subject_type, subject_id, details, reason, created_at) VALUES
@@ -280,6 +309,14 @@ BEGIN
         (acme, 'd0000000-0000-4000-8000-000000000001', 'ada@acme.test', 'monitor.archived', 'monitor', 'e0000000-0000-4000-8000-000000000015', '{"name":"Legacy billing"}', 'Replaced by Payments webhooks', t0 - interval '7200 minutes'),
         (acme, 'd0000000-0000-4000-8000-000000000002', 'noor@acme.test', 'maintenance.scheduled', 'monitor', 'e0000000-0000-4000-8000-000000000008',
          '{"monitor":"Mobile backend","window":"' || to_char((t0 - interval '60 minutes') AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' → '
-             || to_char((t0 + interval '60 minutes') AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC"}', NULL, t0 - interval '1 day');
+             || to_char((t0 + interval '60 minutes') AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC"}', NULL, t0 - interval '1 day'),
+        (acme, 'd0000000-0000-4000-8000-000000000001', 'ada@acme.test', 'on_call.rotation_saved', 'rotation', 'b0000000-0000-4000-8000-000000000001',
+         '{"handoff":"Mondays at 09:00, Europe/Paris","members":"rex@acme.test, sam@acme.test, lea@acme.test, max@partner.test"}', NULL, t0 - interval '50 minutes'),
+        (acme, 'd0000000-0000-4000-8000-000000000004', 'sam@acme.test', 'on_call.cover_added', 'cover', 'b0000000-0000-4000-8000-000000000100',
+         json_build_object('covers', 'sam@acme.test', 'for', 'rex@acme.test', 'from', to_char(tonight + interval '2 hours', 'YYYY-MM-DD HH24:MI'),
+             'to', to_char(tonight + interval '14 hours', 'YYYY-MM-DD HH24:MI') || ', Europe/Paris')::text, NULL, t0 - interval '40 minutes'),
+        (acme, 'd0000000-0000-4000-8000-000000000005', 'lea@acme.test', 'on_call.cover_added', 'cover', 'b0000000-0000-4000-8000-000000000101',
+         json_build_object('covers', 'lea@acme.test', 'for', 'sam@acme.test', 'from', to_char(handoff + interval '11 days 9 hours', 'YYYY-MM-DD HH24:MI'),
+             'to', to_char(handoff + interval '13 days 12 hours', 'YYYY-MM-DD HH24:MI') || ', Europe/Paris')::text, NULL, t0 - interval '35 minutes');
 END
 $seed$;

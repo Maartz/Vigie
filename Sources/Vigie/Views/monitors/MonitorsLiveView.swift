@@ -35,6 +35,8 @@ struct MonitorsLiveView {
     var archivedCount = 0
     /// The search, state, kind and order the reader chose.
     var filter = MonitorFilter()
+    /// Who is on call now; nil without a rotation.
+    var onCall: OnCallHeadline? = nil
 
     /// The fleet map shows this many monitors at most.
     static let mapSize = 290

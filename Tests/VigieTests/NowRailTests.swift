@@ -133,7 +133,7 @@ func railFaces() {
     #expect(!long.contains(">Site 4<"))
     #expect(long.contains("2 more down"))
     #expect(long.contains("Site 4, Site 5"))
-    #expect(long.contains("Admins alerted"))
+    #expect(long.contains("Escalated"))
 }
 
 @Test("Take from the rail opens the war room; a second responder doesn't take it from the first")
@@ -238,7 +238,7 @@ func listSaysWhoHasIt() async throws {
         #expect(names(html) == ["Shop", "API", "Blog", "Docs"])
         #expect(html.matches(of: /2 not taken yet/).count == 2)
         #expect(html.matches(of: /<b>Nobody yet<\/b>/).count == 2)
-        #expect(html.matches(of: /Alerts the admins at <time/).count == 2)
+        #expect(html.matches(of: /Escalates at <time/).count == 2)
         #expect(html.contains("<b>You</b>"))
         #expect(html.contains("Took it at <time"))
 

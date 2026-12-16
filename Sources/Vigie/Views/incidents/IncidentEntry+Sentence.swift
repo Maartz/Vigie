@@ -14,6 +14,8 @@ extension IncidentEntry {
             body ?? "Alert delivered."
         case .taken:
             body.map { "Took the incident over from \($0)." } ?? "Took the incident."
+        case .takenByText:
+            "Took the incident by text."
         case .note:
             body ?? ""
         case .closed:
@@ -21,7 +23,7 @@ extension IncidentEntry {
         case .closedUnrecovered:
             "Closed the incident without recovery. Cause: \(body ?? "")"
         case .escalated:
-            body ?? "Nobody took the incident in time. Vigie alerted the admins."
+            body ?? "Nobody took the incident in time. Vigie escalated it."
         case .published:
             "Published on the status page: \(body ?? "")"
         case .handedOver:

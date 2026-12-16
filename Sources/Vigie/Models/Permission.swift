@@ -4,6 +4,7 @@ enum Permission: Sendable, CaseIterable {
     case receiveAlerts
     case actOnIncident
     case viewAudit
+    case manageOnCall
 }
 
 extension Membership.Role {
@@ -15,6 +16,7 @@ extension Membership.Role {
         // The escalation alerts the admins: they take the incident, or hand it on.
         case .actOnIncident: self == .admin || self == .responder
         case .viewAudit: self == .admin || self == .observer
+        case .manageOnCall: self == .admin
         }
     }
 }

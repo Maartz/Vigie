@@ -99,4 +99,73 @@ struct OnCallScheduleTests {
         #expect(empty.shift(at: at("2027-01-05T12:00:00Z")) == nil)
         #expect(empty.shifts(from: at("2027-01-05T12:00:00Z"), count: 3).isEmpty)
     }
+
+    // MARK: - Covers
+
+    /// `user` covering from `start` to `end`, created at `created`.
+    func cover(_ user: UUID, _ start: String, _ end: String, created: String = "2027-01-01T00:00:00Z") -> OnCallCover {
+        var cover = OnCallCover()
+        cover.id = UUID()
+        cover.userId = user
+        cover.startsAt = at(start)
+        cover.endsAt = at(end)
+        cover.createdAt = at(created)
+        return cover
+    }
+
+    @Test("A cover takes over from the rotation, until its end")
+    func coverTakesOver() {
+        let night = cover(sam, "2027-01-06T17:00:00Z", "2027-01-07T07:00:00Z")
+        #expect(weekly.resolve(covers: [night], at: at("2027-01-06T20:00:00Z"))
+            == .init(user: sam, until: at("2027-01-07T07:00:00Z"), cover: night.id))
+        // Once it ends, the shift is Rex's again.
+        #expect(weekly.resolve(covers: [night], at: at("2027-01-07T07:00:00Z"))
+            == .init(user: rex, until: at("2027-01-11T08:00:00Z"), cover: nil))
+    }
+
+    @Test("Where covers overlap, the latest created wins")
+    func latestCoverWins() {
+        let older = cover(sam, "2027-01-06T08:00:00Z", "2027-01-08T08:00:00Z", created: "2027-01-01T00:00:00Z")
+        let newer = cover(lea, "2027-01-06T17:00:00Z", "2027-01-07T07:00:00Z", created: "2027-01-02T00:00:00Z")
+        #expect(weekly.resolve(covers: [newer, older], at: at("2027-01-06T20:00:00Z"))?.user == lea)
+        // Before the newer one starts, the older one holds, until the newer takes over.
+        #expect(weekly.resolve(covers: [older, newer], at: at("2027-01-06T12:00:00Z"))
+            == .init(user: sam, until: at("2027-01-06T17:00:00Z"), cover: older.id))
+        #expect(weekly.resolve(covers: [older, newer], at: at("2027-01-07T12:00:00Z"))?.user == sam)
+    }
+
+    @Test("The shift's \"until\" stops where the next cover starts")
+    func untilStopsAtNextCover() {
+        let night = cover(sam, "2027-01-06T17:00:00Z", "2027-01-07T07:00:00Z")
+        #expect(weekly.resolve(covers: [night], at: at("2027-01-05T12:00:00Z"))
+            == .init(user: rex, until: at("2027-01-06T17:00:00Z"), cover: nil))
+        var nobody = weekly
+        nobody.members = []
+        #expect(nobody.resolve(covers: [], at: at("2027-01-05T12:00:00Z")) == nil)
+    }
+
+    // MARK: - The timeline
+
+    @Test("The timeline has a row per person on call in the next 14 days, covers apart, and the days in words")
+    func timelineRowsAndDays() {
+        let names = [rex: "Rex", sam: "Sam", lea: "Léa"]
+        // Wednesday 6 January, 12:00 in Paris; Sam covers Rex that night.
+        let night = cover(sam, "2027-01-06T17:00:00Z", "2027-01-07T07:00:00Z")
+        let timeline = OnCallTimeline(schedule: weekly, covers: [night], now: at("2027-01-06T11:00:00Z")) { names[$0] ?? "?" }
+        #expect(timeline.rows.map(\.name) == ["Rex", "Sam", "Léa"])
+        #expect(timeline.days.count == 14)
+        #expect(timeline.days.first?.label == "Wed 6")
+        #expect(timeline.days.first?.today == true)
+        #expect(timeline.days[0].people == "Rex until 18:00, then Sam from 18:00")
+        #expect(timeline.days[1].people == "Sam until 08:00, then Rex from 08:00")
+        // Monday 11 January: Sam takes over at 09:00.
+        #expect(timeline.days[5].people == "Rex until 09:00, then Sam from 09:00")
+        #expect(timeline.days[3].weekend && timeline.days[4].weekend)
+        let samBars = timeline.rows[1].bars
+        #expect(samBars.first?.cover == true)
+        #expect(samBars.first?.title == "Sam for Rex · Wed 6 Jan, 18:00 to Thu 7 Jan, 08:00")
+        #expect(samBars.dropFirst().allSatisfy { !$0.cover })
+        // Noon on the first of 14 days.
+        #expect(abs(timeline.now - 50.0 / 14) < 0.01)
+    }
 }

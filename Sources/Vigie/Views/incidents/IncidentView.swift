@@ -11,6 +11,10 @@ struct IncidentView {
     let lastStage: StatusUpdate.Stage?
     let subscribers: Int
     let teammates: [Teammate]
+    /// Whom Vigie paged about it first, by name.
+    let paged: String?
+    /// Whom escalation alerts: "every responder and admin" with a rotation, else "the admins".
+    let escalatesTo: String
     /// The reader.
     let me: Member
     var closeForm: FormValues? = nil
@@ -31,6 +35,8 @@ struct IncidentView {
         lastStage = room.lastStage
         subscribers = room.subscribers
         teammates = room.teammates
+        paged = room.paged
+        escalatesTo = room.rotation ? "every responder and admin" : "the admins"
         self.me = me
     }
 
@@ -133,6 +139,11 @@ struct IncidentView {
 
     // MARK: Who has it
 
+    /// "Paged Rex Alvarez", or "Nobody yet" when Vigie paged nobody.
+    var nobody: String {
+        paged.map { "Paged \($0)" } ?? "Nobody yet"
+    }
+
     var ownerName: String {
         isMine ? "You" : assignee?.displayName ?? "Nobody yet"
     }
@@ -152,7 +163,7 @@ struct IncidentView {
 
     /// When its responder took it.
     var takenAt: Date? {
-        hasOwner ? entries.last { $0.kind == .taken }?.createdAt : nil
+        hasOwner ? entries.last { $0.kind == .taken || $0.kind == .takenByText }?.createdAt : nil
     }
 
     /// Vigie alerted the admins, and nobody has taken it since.
@@ -348,7 +359,7 @@ struct IncidentView {
         case .escalated: .escalated
         case .note: .note
         case .published: .published
-        case .taken, .handedOver, .closed, .closedUnrecovered: entry.byVigie ? .vigie : .action
+        case .taken, .takenByText, .handedOver, .closed, .closedUnrecovered: entry.byVigie ? .vigie : .action
         }
     }
 

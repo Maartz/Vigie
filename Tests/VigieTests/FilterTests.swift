@@ -194,15 +194,15 @@ func organizationTabs() async throws {
         #expect(await !members.html.contains("<h2>Escalation</h2>"))
         #expect(await members.html.contains(#"href="/organization/audit" aria-current="false" esw-navigate"#))
 
-        _ = try await members.handle(LiveEvent(name: LiveLocation.paramsEvent, values: ["url": ["/organization/escalation"]]))
-        #expect(await members.html.contains(#"<a href="/organization/escalation" aria-current="page" esw-patch>Escalation</a>"#))
+        _ = try await members.handle(LiveEvent(name: LiveLocation.paramsEvent, values: ["url": ["/organization/on-call"]]))
+        #expect(await members.html.contains(#"<a href="/organization/on-call" aria-current="page" esw-patch>On-call</a>"#))
         #expect(await members.html.contains("<h2>Escalation</h2>"))
         #expect(await members.html.contains("rex@vigie.test: every incident and certificate alert"))
         #expect(await !members.html.contains(#"id="members-title""#))
         // A modal over a tab closes back to it.
-        _ = try await members.handle(LiveEvent(name: LiveLocation.paramsEvent, values: ["url": ["/organization/escalation?escalation"]]))
+        _ = try await members.handle(LiveEvent(name: LiveLocation.paramsEvent, values: ["url": ["/organization/on-call?escalation"]]))
         let closed = try await members.handle(LiveEvent(name: "close-modal"))
-        #expect(closed.navigation == LiveNavigation(kind: .patch, url: "/organization/escalation"))
+        #expect(closed.navigation == LiveNavigation(kind: .patch, url: "/organization/on-call"))
 
         _ = try await members.handle(LiveEvent(name: LiveLocation.paramsEvent, values: ["url": ["/organization/tokens"]]))
         #expect(await members.html.contains("<h2>API tokens</h2>"))

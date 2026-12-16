@@ -15,8 +15,11 @@ responders et les admins sont prévenus.
 
 **Architecture :**
 - **Qui est d'astreinte** se calcule à la volée, sans table de créneaux.
-  `OnCallSchedule` (pure) lit la règle de la rotation et `OnCall.resolve` (pure) y
+  `OnCallSchedule` (pure) lit la règle de la rotation et `OnCallSchedule.resolve` (pure) y
   applique les remplacements.
+- **Une seule façade pour le domaine, `OnCallContext`** (`Contexts/OnCall/`). Les pages,
+  les jobs, `UptimeContext`, `Escalation` et la page de dev n'appellent qu'elle. Le reste du
+  dossier (`OnCallSchedule`, ses remplacements, `Texts`) est son fonctionnement interne.
 - **Les SMS** passent par `TextSender`. `OutboxTexts` les écrit dans `text_messages`,
   et `/dev/texts` les montre.
 - **La page** entre dans la file existante `monitor_alerts`, avec une colonne `channel`.
@@ -171,7 +174,7 @@ Swift Testing et RoostTest.
 - [x] **Étape 3 : `OnCallSchedule`** (tapé).
 - [x] **Étape 4 : les tests passent.**
 
-### Tâche 4 : la rotation enregistrée et l'onglet On-call
+### Tâche 4 : la rotation enregistrée et l'onglet On-call — fait (16/12, 202 tests)
 
 **Fichiers :**
 - Créer : `Sources/Vigie/Migrations/<ts>_create_rotations.swift`, `Sources/Vigie/Models/Rotation.swift` (avec `RotationMember`), `Sources/Vigie/Contexts/OnCall/OnCallContext.swift`
@@ -186,103 +189,119 @@ Swift Testing et RoostTest.
 - Utilise : `OnCallSchedule`, `Member`, `AuditLog`.
 - Produit :
   - `Rotation` (`rotations` : `organizationId` unique, `cadence`, `weekday`, `minute`, `timeZone`, `startsAt`, `updatedAt`) et `RotationMember` (`rotationId`, `userId`, `position`, uniques par rotation) ;
-  - `struct OnCallContext { let member: Member; let repo: any Repo }`, avec :
-    - `schedule(now: Date = .now) async throws -> OnCallSchedule?` ;
-    - `save(cadence:weekday:minute:timeZone:members: [UUID], now:) async throws` (admins seulement ; erreur `members` : `Rex needs a confirmed phone number to be on call`) ;
+  - la façade du domaine, sur le modèle de `MonitorsContext` :
+    `struct OnCallContext: Sendable { let organizationId: UUID; let member: Member?; let repo: any Repo }`,
+    plus `init(member: Member, repo: any Repo)`. Un job la crée avec `member: nil`. Les
+    fonctions réservées aux admins refusent sans membre. Pour cette tâche :
+    - `schedule() async throws -> OnCallSchedule?` ;
+    - `save(cadence:weekday:minute:timeZone:members: [UUID], now:) async throws` (admins seulement, par la nouvelle permission `manageOnCall` ; erreur `members` : `Rex needs a confirmed phone number to be on call`) ;
     - `removeRotation() async throws` ;
     - `eligible() async throws -> [Teammate]`.
   - Dans la modale `?rotation`, chaque membre éligible a un menu « Not on call / 1 / 2 / … ». Deux fois le même rang → `Give each person a different place`.
 
-- [ ] **Étape 1 : les tests**
+- [x] **Étape 1 : les tests**
   - `rotationSavedByAdminsOnly` : un responder reçoit un refus ; l'admin enregistre, et l'audit a `on_call.rotation_saved`.
   - `rotationNeedsConfirmedPhones`.
-  - `onCallTabShowsWhoIsOnCall` (navigateur) : `/organization/on-call` montre « On call now », « Rex Alvarez », « until » et « Next ».
+  - `onCallTabShowsWhoIsOnCall` (page live, comme les autres onglets) : `/organization/on-call` montre « On call now », « Rex Alvarez », « until » et « Next ».
+  - `rotationModalPlacesPeople` : deux personnes au même rang, personne d'astreinte, l'enregistrement, puis la suppression.
   - `rotationEditKeepsWhoIsOnCall` : on enregistre, on attend un créneau, on réordonne ; la même personne reste d'astreinte.
   - On met à jour les tests qui visaient `/organization/escalation`.
-- [ ] **Étape 2 : vérifier qu'ils échouent.**
-- [ ] **Étape 3 : la migration et les modèles** (tapés).
-- [ ] **Étape 4 : `OnCallContext`** (tapé).
-- [ ] **Étape 5 : l'onglet, la modale et les événements** (tapés). Le CSS est de Claude.
-- [ ] **Étape 6 : les tests passent**, et la suite entière aussi.
+- [x] **Étape 2 : vérifier qu'ils échouent.**
+- [x] **Étape 3 : la migration et les modèles** (tapés).
+- [x] **Étape 4 : `OnCallContext`** (tapé).
+- [x] **Étape 5 : l'onglet, la modale et les événements** (tapés). Le CSS est de Claude.
+- [x] **Étape 6 : les tests passent**, et la suite entière aussi.
 
-### Tâche 5 : les remplacements
+### Tâche 5 : les remplacements — fait par Claude (16/12, 210 tests)
 
 **Fichiers :**
-- Créer : `Sources/Vigie/Migrations/<ts>_create_on_call_covers.swift`, `Sources/Vigie/Models/OnCallCover.swift`, `Sources/Vigie/Contexts/OnCall/OnCall.swift`
-- Modifier : `OnCallContext.swift`, la vue et le template de l'organisation, `OrganizationModal.swift`
+- Créer : `Sources/Vigie/Migrations/<ts>_create_on_call_covers.swift`, `Sources/Vigie/Models/OnCallCover.swift`, `Sources/Vigie/Contexts/OnCall/OnCallSchedule+Covers.swift`
+- Modifier : `Contexts/OnCall/OnCallContext.swift`, la vue et le template de l'organisation, `OrganizationModal.swift`
 - Tests : `Tests/VigieTests/OnCallTests.swift` et `OnCallScheduleTests.swift`
 
 **Interfaces :**
 - Produit :
   - `OnCallCover` (`on_call_covers` : `organizationId`, `userId`, `startsAt`, `endsAt` (contrainte `ends_at > starts_at`), `createdBy`, `createdAt`) ;
-  - `enum OnCall`, avec :
+  - dans `OnCallSchedule+Covers.swift`, pur, une extension de `OnCallSchedule` :
     - `struct Now: Sendable, Equatable { let user: UUID; let until: Date; let cover: UUID? }` ;
-    - `static func resolve(_ schedule: OnCallSchedule?, covers: [OnCallCover], at: Date) -> Now?`. Le remplacement le plus récent qui contient `at` gagne, et `until` est sa fin. Sinon, c'est le créneau, et `until` est le plus tôt entre la fin du créneau et le début du prochain remplacement.
+    - `func resolve(covers: [OnCallCover], at: Date) -> Now?`. Sans rotation, l'appelant a
+      un `OnCallSchedule?` nil, donc personne. Le remplacement le plus récent qui contient `at` gagne, et `until` est sa fin. Sinon, c'est le créneau, et `until` est le plus tôt entre la fin du créneau et le début du prochain remplacement.
   - Dans `OnCallContext` :
-    - `now(at: Date = .now) async throws -> OnCall.Now?` ;
+    - `now(at: Date = .now) async throws -> OnCallSchedule.Now?` ;
     - `cover(by user: UUID, from: Date, to: Date) async throws` ;
     - `removeCover(_ id: UUID) async throws` ;
     - `covers(from: Date) async throws -> [OnCallCover]` ;
   - Dans la modale `?cover`, les champs `datetime-local` se lisent dans le fuseau de la rotation.
 
-- [ ] **Étape 1 : les tests**
-  - `coverTakesOver` et `latestCoverWins` (purs, avec `resolve`).
+- [x] **Étape 1 : les tests**
+  - `coverTakesOver` et `latestCoverWins` (purs, avec `OnCallSchedule.resolve`).
   - `untilStopsAtNextCover` (pur).
   - `respondersCoverOnlyThemselves`.
   - `coverRemovedByAuthorCovererOrAdmin`.
   - `coverNeedsEndAfterStart` : `End after the start`.
-  - `coverTimesReadInRotationZone` : `2026-12-17T18:00` à Paris donne `17:00Z`.
-- [ ] **Étape 2 : vérifier qu'ils échouent.**
-- [ ] **Étape 3 : la migration, le modèle et `OnCall.resolve`** (tapés).
-- [ ] **Étape 4 : les fonctions de `OnCallContext`, la modale et la liste des remplacements** (tapées).
-- [ ] **Étape 5 : les tests passent**, et la suite entière aussi.
+  - `coverTimesReadInRotationZone` : `2030-12-17T18:00` à Paris donne `17:00Z` (une date future, pour que le test ne vieillisse pas).
+  - `onCallTabShowsCover` : « covering for Rex Alvarez ».
+- [x] **Étape 2 : vérifier qu'ils échouent.**
+- [x] **Étape 3 : la migration, le modèle et `OnCallSchedule.resolve`** (tapés).
+- [x] **Étape 4 : les fonctions de `OnCallContext`, la modale et la liste des remplacements** (tapées).
+- [x] **Étape 5 : les tests passent**, et la suite entière aussi.
 
-### Tâche 6 : la page et l'escalade
+### Tâche 6 : la page et l'escalade — fait par Claude (16/12, 217 tests)
 
 **Fichiers :**
 - Créer : `Sources/Vigie/Migrations/<ts>_add_paging.swift`, `Sources/Vigie/Models/Page.swift`
 - Modifier :
   - `Sources/Vigie/Models/MonitorAlert.swift` (`channel`, `userId` ; `enqueue` ; `deliverPending`) ;
-  - `Contexts/OnCall/OnCall.swift` (`paging`) ;
+  - `Contexts/OnCall/OnCallContext.swift` (`paging`) ;
   - `Contexts/Monitoring/UptimeContext.swift`, `Contexts/Incidents/Escalation.swift` ;
   - `Models/IncidentEntry.swift` (`takenByText`) ;
   - `Views/monitors/MonitorRow.swift`, `Views/incidents/incident.live.hesw` et la vue du rail (« Paged Rex Alvarez »).
 - Tests : `Tests/VigieTests/PagingTests.swift`
 
 **Interfaces :**
-- Utilise : `OnCall.resolve`, `Texts.sender`, `Texts.ascii`.
+- Utilise : `OnCallContext.now`, `Texts.sender`, `Texts.ascii`.
 - Produit :
   - la migration :
     - `monitor_alerts.channel` (`email`/`webhook`/`sms`, par défaut `email`, et les lignes sans sujet passent en `webhook`) ;
     - `monitor_alerts.user_id` ;
     - la table `pages` (`incidentId`, `userId`, `phone`, `createdAt`) ;
     - `taken_by_text` dans `incident_entries_kind_check` ;
-  - `enum OnCall.Paging { case onCall(User), everyone(unreachable: User?) }` et `static func paging(for organization: UUID, at: Date, in tx: any Repo) async throws -> Paging` ;
+  - dans `OnCallContext` : `enum Paging { case onCall(User), everyone(unreachable: User?) }` et `func paging(at: Date) async throws -> Paging`. `UptimeContext` et `Escalation` la créent avec `member: nil` et le `tx` de leur transaction ;
   - `MonitorAlert.enqueue(..., texts: [(user: UUID, phone: String)] = [], textBody: String? = nil)` ;
   - `deliverPending` : pour `sms`, il envoie par `Texts.sender(repo: tx)`, insère une `Page` si l'alerte a un incident, et écrit l'entrée `alert_delivered` « Texted Rex Alvarez at +33… ».
 
-- [ ] **Étape 1 : les tests**
+- [x] **Étape 1 : les tests**
   - `incidentPagesWhoIsOnCall` : seul Rex reçoit le mail, l'outbox a son SMS « Reply 1 to take it », le flux a « Texted » et `pages` a une ligne.
   - `recoveryMailsOnCallAndAssignee` : pas de SMS.
   - `unreachableOnCallFallsBackToResponders` : Rex désactivé ; tous les responders reçoivent le mail, et le flux a `can't be paged`.
   - `escalationWithRotationAlertsEveryone` : responders et admins par mail, et un SMS à chaque numéro confirmé.
   - `textsAreASCIIAndShort` : moniteur « Café — paiements très longs à n'en plus finir » ; le corps est ASCII, et fait au plus 160 caractères sans le lien.
   - Les tests d'escalade existants passent sans changement (pas de rotation).
-- [ ] **Étape 2 : vérifier qu'ils échouent.**
-- [ ] **Étape 3 : la migration, `Page` et `MonitorAlert`** (tapés).
-- [ ] **Étape 4 : `OnCall.paging`, puis `UptimeContext` et `Escalation`** (tapés).
-- [ ] **Étape 5 : « Paged … » dans le rail, la liste et la war room** (tapés). Le CSS est de Claude.
-- [ ] **Étape 6 : les tests passent**, et la suite entière aussi.
+  - `noRotationNoText` et `railSaysWhoWasPaged`.
+- [x] **Étape 2 : vérifier qu'ils échouent.**
+- [x] **Étape 3 : la migration, `Page` et `MonitorAlert`** (tapés).
+- [x] **Étape 4 : `OnCallContext.paging`, puis `UptimeContext` et `Escalation`** (tapés).
+- [x] **Étape 5 : « Paged … » dans le rail, la liste et la war room** (tapés). Le CSS est de Claude.
+- [x] **Étape 6 : les tests passent**, et la suite entière aussi.
 
-### Tâche 7 : répondre « 1 »
+### Tâche 6 bis : la frise et le canal — fait par Claude (16/12, 221 tests)
+
+Ajoutée après un retour UX : on doit voir d'un coup d'œil qui est d'astreinte sur les jours qui viennent.
+
+- `OnCallTimeline` (pur) : 14 jours depuis minuit dans le fuseau de la rotation, une ligne par membre de la rotation (même vide), puis les personnes qui ne font que remplacer ; les remplacements sont hachurés ; une ligne rouge marque maintenant. Sur mobile, et pour les lecteurs d'écran, les mêmes jours en mots. La ligne « Next » disparaît.
+- La page des moniteurs dit « On call: X until … » (`OnCallContext.headline`).
+- Le canal : `organizations.on_call_webhook_url` et `on_call_announced_user_id` (migration `add_on_call_channel`). Un admin le règle depuis `?channel` (https seulement, on n'affiche que l'hôte, audit `on_call.channel_changed`). Le canal reçoit les remplacements ajoutés ou retirés, et chaque relève via `AnnounceHandoffsJob` (chaque minute, verrou sur la ligne de l'organisation, une seule annonce par relève). Il ne reçoit ni les pages ni l'escalade.
+- Tests : `timelineRowsAndDays`, `channelSetByAdmins`, `channelHearsHandoffsAndCovers`, `monitorsPageSaysWhoIsOnCall`.
+
+### Tâche 7 : répondre « 1 » — fait par Claude (16/12, 229 tests)
 
 **Fichiers :**
-- Modifier : `Contexts/OnCall/OnCall.swift`, `Contexts/Incidents/IncidentsContext.swift` (`take(_:onlyIfNobodyHasIt:byText:)`), `Contexts/Incidents/IncidentLog.swift` et le rendu du flux, `Controllers/DevTextsController.swift`
+- Modifier : `Contexts/OnCall/OnCallContext.swift`, `Contexts/Incidents/IncidentsContext.swift` (`take(_:onlyIfNobodyHasIt:byText:)`), `Contexts/Incidents/IncidentLog.swift` et le rendu du flux, `Controllers/DevTextsController.swift`
 - Tests : `Tests/VigieTests/PagingTests.swift`
 
 **Interfaces :**
 - Utilise : `Page`, `Member.of(_:in:repo:)`, `IncidentsContext.take`.
-- Produit : `static func reply(from phone: String, body: String, now: Date = .now, repo: any Repo) async throws`. Elle enregistre le SMS entrant, agit, et répond par `Texts.sender`.
+- Produit : dans `OnCallContext`, `static func reply(from phone: String, body: String, now: Date = .now, repo: any Repo) async throws`. Elle est statique parce qu'un SMS entrant ne dit pas son organisation : `reply` la retrouve par la `Page`. Elle enregistre le SMS entrant, agit, et répond par `Texts.sender`.
 
 - [ ] **Étape 1 : les tests**
   - `replyOneTakes` : Rex a l'incident, le flux dit « took it by text », et le SMS « you have the … incident ».
@@ -293,8 +312,12 @@ Swift Testing et RoostTest.
   - `devReplyTakes` (navigateur) : répondre « 1 » depuis `/dev/texts`.
 - [ ] **Étape 2 : vérifier qu'ils échouent.**
 - [ ] **Étape 3 : `take(byText:)` et l'entrée `taken_by_text`** (tapés).
-- [ ] **Étape 4 : `OnCall.reply` et son branchement dans la page de dev** (tapés).
+- [ ] **Étape 4 : `OnCallContext.reply` et son branchement dans la page de dev** (tapés).
 - [ ] **Étape 5 : les tests passent**, et la suite entière aussi.
+
+Fait : `IncidentEntry.Kind.takenByText` (« Took the incident by text. »), `take(_:onlyIfNobodyHasIt:byText:)`, `OnCallContext.reply(from:body:now:repo:)` et son branchement dans `DevTextsController.reply`. Tests en plus : `formerResponderGetsNothing` ; `unknownNumberGetsNothing` et `oldPageIgnored` sont réunis dans `unknownOrOldGetsNothing`. Une personne qui n'est plus responder ni admin ne reçoit pas de réponse, comme un numéro inconnu.
+
+Le texte de l'escalade dit maintenant qui elle prévient : « every responder and admin » avec une rotation, sur la page de l'incident et dans l'onglet On-call ; « Escalates at » et « Escalated » sur la ligne du moniteur et le rail (`escalationCopySaysEveryone`).
 
 ### Tâche 8 : la démo et la doc (Claude)
 

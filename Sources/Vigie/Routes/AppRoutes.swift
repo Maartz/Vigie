@@ -21,7 +21,7 @@ func appRoutes() -> [Route] {
     GET("/reports/:month", ReportController.self, .show)
     // The organization's tabs: three of one live page, and the audit log.
     live("/organization", OrganizationLive(), title: "Organization")
-    live("/organization/escalation", OrganizationLive(), title: "Organization")
+    live("/organization/on-call", OrganizationLive(), title: "Organization")
     live("/organization/tokens", OrganizationLive(), title: "Organization")
     live("/organization/audit", AuditLive(), title: "Audit log")
     GET("/organization/audit/export.csv", AuditController.self, .export)

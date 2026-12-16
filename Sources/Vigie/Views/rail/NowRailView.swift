@@ -59,6 +59,11 @@ struct NowRailView {
     }
 
     /// "You", or the part of the email before the @.
+    /// "Paged Rex Alvarez", or "Nobody yet" when Vigie paged nobody.
+    func nobody(_ ticket: NowRail.Ticket) -> String {
+        ticket.paged.map { "Paged \($0)" } ?? "Nobody yet"
+    }
+
     func who(_ person: Person) -> String {
         person.id == rail.reader ? "You" : person.shortName
     }

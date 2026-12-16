@@ -1806,6 +1806,19 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   erreurs HTTP.
 - **Statut : à signaler.**
 
+## 88. Les attributs d'un composant ESW doivent suivre l'ordre de ses paramètres
+
+- **Vu (16/12, fenêtre du canal d'astreinte) :** `<.input field={…} label="Webhook URL"
+  type="url" placeholder="https://…" hint="…" />` ne compile pas : « argument 'hint' must
+  precede argument 'placeholder' ». ESW passe les attributs tels quels comme arguments
+  nommés de la fonction Swift du composant, dans l'ordre où le template les écrit. En
+  HTML, l'ordre des attributs n'a jamais compté.
+- **Contourné :** remettre les attributs dans l'ordre de la déclaration du composant, qu'il
+  faut aller lire.
+- **Attendu :** que le générateur range les attributs dans l'ordre des paramètres avant
+  d'écrire l'appel. L'erreur actuelle désigne au moins la bonne ligne du template.
+- **Statut : à signaler.**
+
 ## 23. Pas d'équivalent des routes vérifiées (`~p`)
 
 - **Vu :** Vigie contient 29 chemins écrits en dur, dans des `redirect(to: "/...")`, des
@@ -1907,3 +1920,7 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
 - **Champs par key path (`form[\Monitor.name]`) et `Permitted<Monitor>` :** plus de
   struct `CreateMonitorInput` à tenir à jour ; renommer une propriété casse la
   compilation du template au lieu de vider le champ.
+- **Une seule entrée pour les SMS entrants (16/12) :** `OnCallContext.reply(from:body:)`
+  reçoit la réponse « 1 » ; la page `/dev/texts` l'appelle, et un fournisseur réel
+  appellera la même fonction depuis son webhook. Les sept tests de la réponse passent par
+  elle, sans navigateur sauf un.

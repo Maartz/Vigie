@@ -2,6 +2,8 @@ import Roost
 
 /// An incident nobody takes. Once its organization's delay has passed since it opened,
 /// if its monitor is still down and no responder has it, Vigie alerts the admins, once.
+/// With an on-call rotation, it alerts every responder and admin instead, by mail, and by
+/// text where they confirmed a number.
 ///
 /// A delayed job waits out the delay: `UptimeContext` pushes one when an incident opens or
 /// its monitor goes down again, and `rearm` pushes one for each waiting incident when an
@@ -115,15 +117,28 @@ enum Escalation {
             let admins = try await organizations.adminEmails(of: organization.id)
             let responders = try await organizations.responderEmails(of: organization.id)
             let link = try Roost.url("/incidents/\(id)")
-            let alerted = responders.isEmpty
-                ? "\(organization.name) has no responder: nobody got the alert. Make a member a responder, or invite one."
-                : "Responders alerted: \(responders.joined(separator: ", "))."
+            let onCall = OnCallContext(organizationId: organization.id, repo: tx)
+            let rotation = try await onCall.schedule() != nil
+            let alerted = if rotation {
+                "Vigie alerts every responder and admin: by mail, and by text where they confirmed a number."
+            } else if responders.isEmpty {
+                "\(organization.name) has no responder: nobody got the alert. Make a member a responder, or invite one."
+            } else {
+                "Responders alerted: \(responders.joined(separator: ", "))."
+            }
+            let texts = rotation ? try await onCall.reachable() : []
+            let textBody = rotation ? Texts.fit(name: monitor.name, detail: nil) { name, _ in
+                "Vigie: nobody has taken the \(name) incident in \(minutes) min. Reply 1 to take it."
+            } + " \(link)" : nil
 
             try await IncidentLog.write(
-                .escalated, body: "Nobody took the incident within \(minutes) min. Vigie alerts the admins.", incident: id, in: tx
+                .escalated,
+                body: "Nobody took the incident within \(minutes) min. Vigie alerts \(rotation ? "every responder and admin" : "the admins").",
+                incident: id, in: tx
             )
             try await MonitorAlert.enqueue(
-                for: monitor, incident: id, recipients: admins, webhooks: webhooks, in: tx,
+                for: monitor, incident: id, recipients: rotation ? Array(Set(admins + responders)).sorted() : admins,
+                webhooks: webhooks, in: tx,
                 subject: "Nobody has taken the \(monitor.name) incident",
                 body: """
                 \(monitor.name) (\(monitor.target)) has been down since \(UTC.minute(incident.startedAt)) UTC, \
@@ -133,7 +148,8 @@ enum Escalation {
 
                 Take it, or hand it to a responder, from the war room: \(link)
                 """,
-                webhookText: "Nobody has taken the \(monitor.name) incident in \(minutes) min: \(link)"
+                webhookText: "Nobody has taken the \(monitor.name) incident in \(minutes) min: \(link)",
+                texts: texts, textBody: textBody
             )
             return (.escalated, monitor.id)
         }

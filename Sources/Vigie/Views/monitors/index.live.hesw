@@ -3,6 +3,7 @@
         <div>
             <h1>Monitors</h1>
             <p>{subtitle}</p>
+            <p class="oncall-line" :if={onCall != nil}><span class="g up sm" aria-hidden="true"></span>On call: <a href="/organization/on-call">{onCall?.name ?? ""}</a> <span class="muted">until {onCall?.until ?? ""}</span></p>
         </div>
         <div class="header-actions">
             <a class="btn primary" :if={canManage} href="/monitors?new" esw-patch>New monitor</a>

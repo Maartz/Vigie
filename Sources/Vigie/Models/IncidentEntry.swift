@@ -13,13 +13,15 @@ struct IncidentEntry {
         case note
         case closed
         case closedUnrecovered = "closed_unrecovered"
-        /// Nobody took it in time: Vigie alerted the admins.
+        /// Nobody took it in time: Vigie escalated it.
         case escalated
         /// A responder told the outside, on the status page: the body is the stage's name
         /// and the message.
         case published
         /// A member gave the incident to another: the body is who got it.
         case handedOver = "handed_over"
+        /// Whoever was paged replied "1" to the text, and took it.
+        case takenByText = "taken_by_text"
     }
 
     @ID var id: Int

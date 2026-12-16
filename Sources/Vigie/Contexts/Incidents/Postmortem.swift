@@ -71,7 +71,7 @@ struct Postmortem: Sendable {
     var takers: String {
         let takers = entries.compactMap { entry in
             switch entry.kind {
-            case .taken: entry.authorDisplay
+            case .taken, .takenByText: entry.authorDisplay
             case .handedOver: entry.body
             default: nil
             }

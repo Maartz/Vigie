@@ -172,20 +172,20 @@ func adminsSetTheDelay() async throws {
         }
 
         // A responder reads the rule, without the control or the modal.
-        let responder = try await open("/organization/escalation?escalation", as: outage.rex)
+        let responder = try await open("/organization/on-call?escalation", as: outage.rex)
         #expect(await responder.html.contains("within 15 minutes of its opening"))
-        #expect(await !responder.html.contains("Alert the admins after"))
+        #expect(await !responder.html.contains("Escalate after"))
         let rex = try #require(try await Member.of(outage.rex, in: outage.acme.id, repo: repo))
         await #expect(throws: NexusHTTPError.self) {
             try await OrganizationsContext(repo: repo).setEscalation(outage.acme.id, to: 5, by: rex, jobs: nil)
         }
 
-        let admin = try await open("/organization/escalation?escalation", as: outage.ada)
-        #expect(await admin.html.contains("Alert the admins after"))
+        let admin = try await open("/organization/on-call?escalation", as: outage.ada)
+        #expect(await admin.html.contains("Escalate after"))
         _ = try await admin.handle(LiveEvent(name: "escalation", values: ["minutes": ["7"]]))
         #expect(await admin.html.contains("Choose one of the delays"))
         let saved = try await admin.handle(LiveEvent(name: "escalation", values: ["minutes": ["30"]]))
-        #expect(saved.navigation == LiveNavigation(kind: .patch, url: "/organization/escalation"))
+        #expect(saved.navigation == LiveNavigation(kind: .patch, url: "/organization/on-call"))
         #expect(await admin.html.contains("within 30 minutes of its opening"))
         #expect(try await repo.get(Organization.self, id: outage.acme.id)?.escalationMinutes == 30)
 
@@ -194,9 +194,9 @@ func adminsSetTheDelay() async throws {
             .orderBy(\.id, .asc).all()
         #expect(changes.map(\.details) == [#"{"escalation":"15 min → 30 min"}"#])
 
-        let off = try await open("/organization/escalation?escalation", as: outage.ada)
+        let off = try await open("/organization/on-call?escalation", as: outage.ada)
         _ = try await off.handle(LiveEvent(name: "escalation", values: ["minutes": ["off"]]))
-        #expect(await off.html.contains("Off: Vigie never alerts the admins"))
+        #expect(await off.html.contains("Off: Vigie never escalates"))
 
         // Back on, the waiting incident gets a job on the new delay, counted from its opening.
         let jobs = InMemoryJobQueue(runInline: false)

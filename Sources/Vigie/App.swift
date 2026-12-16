@@ -54,6 +54,7 @@ struct Vigie: RoostApp {
         [schedule(CheckAllMonitorsJob.self, parameters: .init(), cron: "* * * * *"),
          schedule(RetryMonitorAlertsJob.self, parameters: .init(), cron: "* * * * *"),
          schedule(EscalateOverdueIncidentsJob.self, parameters: .init(), cron: "* * * * *"),
+         schedule(AnnounceHandoffsJob.self, parameters: .init(), cron: "* * * * *"),
          schedule(PruneChecksJob.self, parameters: .init(), cron: "0 3 * * *"),
          schedule(CheckAllCertificatesJob.self, parameters: .init(), cron: "* * * * *"),
          // 07:00 UTC on the 1st: last month's uptime report, to each organization's admins.

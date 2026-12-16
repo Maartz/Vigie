@@ -25,3 +25,13 @@ struct EscalateOverdueIncidentsJob: RoostJob {
         try await Escalation.sweep(repo: context.repo(), mailer: context.mailer, jobs: context.queue)
     }
 }
+
+/// Each minute, posts who is on call to each organization's channel when it changed
+/// (`OnCallContext.announceHandoffs`).
+struct AnnounceHandoffsJob: RoostJob {
+    struct Parameters: Codable, Sendable {}
+
+    func execute(parameters _: Parameters, context: JobContext) async throws {
+        try await OnCallContext.announceHandoffs(repo: context.repo(), jobs: context.queue)
+    }
+}

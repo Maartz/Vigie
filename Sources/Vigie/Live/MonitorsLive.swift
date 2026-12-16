@@ -27,6 +27,8 @@ struct MonitorsLive: LivePage {
         /// While something is down, the up monitors fold unless the reader asked for them
         /// all, with `?up=all`; `?up=few` folds them again.
         var showAllUp = false
+        /// Who is on call now; nil without a rotation.
+        var onCall: OnCallHeadline?
     }
 
     func topics(_ conn: Connection, context _: LiveContext) throws -> [String] {
@@ -178,7 +180,8 @@ struct MonitorsLive: LivePage {
         }
         return MonitorsLiveView(
             board: state.board, rail: state.rail, organizationId: state.organizationId, canManage: state.canManage,
-            noResponder: state.noResponder, modal: modal, archivedCount: state.archivedCount, filter: state.filter
+            noResponder: state.noResponder, modal: modal, archivedCount: state.archivedCount, filter: state.filter,
+            onCall: state.onCall
         ).render()
     }
 
@@ -218,6 +221,7 @@ struct MonitorsLive: LivePage {
                 .map(\.element)
         }
         next.archivedCount = try await context.archivedCount()
+        next.onCall = try await OnCallContext(member: member, repo: conn.repo()).headline()
         next.noResponder = false
         if member.can(.manageMembers) {
             next.noResponder = try await !MembersContext(member: member, repo: conn.repo()).hasActiveResponder()

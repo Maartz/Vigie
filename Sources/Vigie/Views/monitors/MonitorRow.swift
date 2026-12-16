@@ -107,6 +107,11 @@ struct MonitorRow: ESWComponent {
             ticket?.escalatesAt
         }
 
+        /// "Paged Rex Alvarez", or "Nobody yet" when Vigie paged nobody.
+        var nobody: String {
+            ticket?.paged.map { "Paged \($0)" } ?? "Nobody yet"
+        }
+
         var escalated: Bool {
             ticket?.escalated == true
         }
@@ -161,7 +166,7 @@ struct MonitorRow: ESWComponent {
             </th>
             <td class="c-who">
                 <a :if={row.owned} class="who" href={row.incidentPath}><span class="av" aria-hidden="true">{row.initials}</span><span class="who-t"><b>{row.owner}</b><span :if={row.takenAt != nil}>Took it at <time datetime={row.iso(row.takenAt)} data-local="time">{row.utc(row.takenAt)}</time></span></span></a>
-                <a :if={row.unowned} class="who unowned" href={row.incidentPath} style={row.fuseStyle} data-fuse-start={row.fuseStart} data-fuse-end={row.fuseEnd}><b>Nobody yet</b><span :if={row.escalatesAt != nil} class="mini-fuse" aria-hidden="true"></span><span :if={row.escalatesAt != nil}>Alerts the admins at <time datetime={row.iso(row.escalatesAt)} data-local="time">{row.utc(row.escalatesAt)}</time></span><span :if={row.escalated}>Admins alerted</span></a>
+                <a :if={row.unowned} class="who unowned" href={row.incidentPath} style={row.fuseStyle} data-fuse-start={row.fuseStart} data-fuse-end={row.fuseEnd}><b>{row.nobody}</b><span :if={row.escalatesAt != nil} class="mini-fuse" aria-hidden="true"></span><span :if={row.escalatesAt != nil}>Escalates at <time datetime={row.iso(row.escalatesAt)} data-local="time">{row.utc(row.escalatesAt)}</time></span><span :if={row.escalated}>Escalated</span></a>
             </td>
             <td class="c-spark"><div class="checks"><.spark checks={checks} heartbeat={heartbeat} /><span class="lat">{row.latency}</span></div></td>
             <td class={row.uptimeClass}>{row.item.uptimeText}</td>

@@ -1,12 +1,15 @@
 import Roost
 
-/// The current organization, in tabs: its members at `/organization`, its escalation at
-/// `/organization/escalation`, and, for admins, its API tokens at `/organization/tokens`.
-/// The audit log is a tab too, but a page of its own (`AuditLive`). Every member reads it.
-/// Admins rename it, set its escalation, invite people and change members in modals the
-/// URL opens over a tab: `?rename`, `?escalation`, `?invite`, `?revoke=<invitation>`,
+/// The current organization, in tabs: its members at `/organization`, who is on call and its
+/// escalation at `/organization/on-call`, and, for admins, its API tokens at
+/// `/organization/tokens`. The audit log is a tab too, but a page of its own (`AuditLive`).
+/// Every member reads it. Admins rename it, set its rotation and escalation, invite people
+/// and change members in modals the URL opens over a tab: `?rename`, `?rotation`,
+/// `?remove-rotation`, `?escalation`, `?invite`, `?revoke=<invitation>`,
 /// `?role=<membership>`, `?deactivate=<membership>`, `?reactivate=<membership>`, `?token`
-/// and `?revoke-token=<token>`. Anyone can start a new organization from `?new`.
+/// and `?revoke-token=<token>`. Anyone can start a new organization from `?new`, and
+/// responders and admins cover a shift from `?cover`. Admins set the on-call channel from
+/// `?channel`.
 struct OrganizationLive: LivePage {
     typealias Info = OrganizationEvent
 
@@ -15,7 +18,7 @@ struct OrganizationLive: LivePage {
         /// nil once the reader's membership has ended while the page was open.
         var page: OrganizationView?
         var modal: OrganizationModal?
-        /// From the URL's path: `/organization`, `/organization/escalation` or `/organization/tokens`.
+        /// From the URL's path: `/organization`, `/organization/on-call` or `/organization/tokens`.
         var tab = OrganizationTab.members
         var notice: String?
         var problem: String?
@@ -99,6 +102,34 @@ struct OrganizationLive: LivePage {
                 try await OrganizationsContext(repo: conn.repo()).setEscalation(
                     state.organizationId, to: Int(minutes), by: member, jobs: conn[JobQueueKey.self]
                 )
+            case ("save-rotation", .rotation?):
+                guard let cadence = values["cadence"].flatMap(OnCallSchedule.Cadence.init(rawValue:)) else {
+                    throw LiveError.invalidEvent
+                }
+                var places: [UUID: Int] = [:]
+                for teammate in state.page?.eligible ?? [] {
+                    places[teammate.id] = values["place-\(teammate.id)"].flatMap { Int($0) }
+                }
+                try await OnCallContext(member: member, repo: conn.repo()).save(
+                    cadence: cadence, weekday: values["weekday"].flatMap { Int($0) }, minute: Self.minute(values["minute"] ?? ""),
+                    timeZone: values["time_zone"] ?? "", members: OnCallContext.members(byPlace: places)
+                )
+            case ("remove-rotation", .removeRotation?):
+                try await OnCallContext(member: member, repo: conn.repo()).removeRotation()
+            case ("cover", .cover?):
+                // Times read in the rotation's zone; only admins pick someone other than themselves.
+                let zone = state.page?.schedule?.timeZone ?? TimeZone(identifier: OnCallContext.defaultTimeZone)!
+                let user = member.can(.manageOnCall) ? values["user_id"].flatMap(UUID.init(uuidString:)) : member.user.id
+                guard let user else { throw LiveError.invalidEvent }
+                try await OnCallContext(member: member, repo: conn.repo(), jobs: conn[JobQueueKey.self]).cover(
+                    by: user, from: OnCallContext.parseField(values["starts_at"] ?? "", in: zone),
+                    to: OnCallContext.parseField(values["ends_at"] ?? "", in: zone)
+                )
+            case ("remove-cover", _):
+                guard let id = event.value("id", as: UUID.self) else { throw LiveError.invalidEvent }
+                try await OnCallContext(member: member, repo: conn.repo(), jobs: conn[JobQueueKey.self]).removeCover(id)
+            case ("channel", .channel?):
+                try await OnCallContext(member: member, repo: conn.repo()).setChannel(values["url"] ?? "")
             case ("create-token", .newToken?):
                 let access = values["access"].flatMap(ApiToken.Access.init(rawValue:)) ?? .read
                 let (token, secret) = try await ApiTokensContext(member: member, repo: conn.repo())
@@ -148,6 +179,13 @@ struct OrganizationLive: LivePage {
         return role
     }
 
+    /// The minutes since midnight of a time field's "09:00", or -1, which the rotation refuses.
+    private static func minute(_ text: String) -> Int {
+        let parts = text.split(separator: ":").compactMap { Int($0) }
+        guard parts.count >= 2, (0..<60).contains(parts[1]) else { return -1 }
+        return parts[0] * 60 + parts[1]
+    }
+
     private static func reload(_ state: State, _ conn: Connection) async throws -> State {
         var next = state
         guard let member = try await Member.of(conn, in: state.organizationId) else {
@@ -167,9 +205,13 @@ struct OrganizationLive: LivePage {
         let members = MembersContext(member: member, repo: repo)
         let invitations = member.can(.manageMembers) ? try await InvitationsContext(repo: repo).open(in: organization.id) : []
         let tokens = member.can(.manageMembers) ? try await ApiTokensContext(member: member, repo: repo).list() : []
+        let onCall = OnCallContext(member: member, repo: repo)
         return try await OrganizationView(
             organization: organization, members: members.list(), me: member, invitations: invitations,
-            noResponder: !members.hasActiveResponder(), tokens: tokens.map { TokenRow(token: $0.token, creator: $0.creator) }
+            noResponder: !members.hasActiveResponder(), tokens: tokens.map { TokenRow(token: $0.token, creator: $0.creator) },
+            schedule: onCall.schedule(), eligible: member.can(.manageOnCall) ? onCall.eligible() : [],
+            // Since yesterday: the timeline starts at today's midnight.
+            onCall: onCall.now(), covers: onCall.covers(from: Date.now.addingTimeInterval(-86400))
         )
     }
 }

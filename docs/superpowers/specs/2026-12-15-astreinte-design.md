@@ -124,7 +124,8 @@ pas de fournisseur et ne doit pas en dépendre.
 
 - **`OnCallSchedule`** est pure : rythme, jour, heure, fuseau, `startsAt` et membres.
   Elle donne le créneau d'un instant (qui, début, fin) et les créneaux suivants.
-- **`OnCall.resolve`** y applique les remplacements.
+- **`OnCallSchedule.resolve`** y applique les remplacements. `OnCallContext` est la seule
+  façade du domaine : les pages, les jobs et l'escalade ne passent que par elle.
 - **Sans rotation, ou sans membre**, il n'y a personne d'astreinte : tout se passe comme
   aujourd'hui.
 
@@ -156,7 +157,7 @@ pas de fournisseur et ne doit pas en dépendre.
 
 ### Répondre « 1 »
 
-- **Le point d'entrée.** `OnCall.reply(from:body:)` reçoit un SMS entrant. La page de dev
+- **Le point d'entrée.** `OnCallContext.reply(from:body:)` reçoit un SMS entrant. La page de dev
   l'appelle, et un futur fournisseur appellera la même fonction.
 - **« 1 »**, espaces ignorés, prend l'incident de la dernière page reçue sur ce numéro dans
   les dernières 24 heures. Il le prend au nom de la personne de cette page, si elle est

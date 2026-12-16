@@ -53,7 +53,8 @@ roost server      # http://127.0.0.1:8080
 ```
 
 Log in as `ada@acme.test` (an admin) or `rex@acme.test` (a responder). Every demo account
-uses the password `vigie-demo`.
+uses the password `vigie-demo`. The texts Vigie sends, to made-up numbers, show at
+`/dev/texts`.
 
 The demo is [`Seeds/dev.sql`](Seeds/dev.sql), written by
 [`scripts/demo_seed.py`](scripts/demo_seed.py). It creates the Acme Cloud organization,
@@ -61,8 +62,10 @@ with seven people, fifteen monitors and a month of incidents, timed back from th
 you load it. It contains:
 
 - Checkout down for 23 minutes, taken by Rex, with notes and two status page updates;
-- Payments webhooks down for 6 minutes, with nobody on it: in 9 minutes, Vigie alerts
-  the admins;
+- Payments webhooks down for 6 minutes, with nobody on it: Vigie texted Rex, who is on
+  call, and in 9 minutes it alerts every responder and admin;
+- an on-call rotation, Mondays at 09:00 in Paris: Rex this week, then Sam, Léa and Max.
+  Sam covers Rex tonight, and Léa covers Sam next weekend;
 - Search recovered but not closed;
 - Mobile backend in maintenance;
 - closed incidents with their causes and post-mortems, two of them with their impact and
