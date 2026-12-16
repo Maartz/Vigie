@@ -30,9 +30,9 @@ struct AccountsContext: Sendable {
     /// instead of starting one.
     func register(email: String, password: String, invitation: String, name: String? = nil) async throws -> (User, String, Membership) {
         let result = try await create(email: email, password: password, name: name, errors: ValidationErrors()) { user, transaction in
-            try await InvitationsContext.join(token: invitation, as: user, in: transaction)
+            try await OrganizationsContext.join(token: invitation, as: user, in: transaction)
         }
-        await MembersContext.announce(result.2.organizationId, repo: repo)
+        await OrganizationsContext.announce(result.2.organizationId, repo: repo)
         return result
     }
 

@@ -58,7 +58,7 @@ enum API {
     static func authenticate() -> Plug {
         { conn in
             guard let secret = conn.bearerToken,
-                  let client = try await ApiTokensContext.authenticate(secret, repo: conn.repo())
+                  let client = try await OrganizationsContext.authenticate(secret, repo: conn.repo())
             else {
                 let given = conn.bearerToken != nil
                 var refused = try conn.json(
@@ -82,13 +82,13 @@ enum API {
     }
 
     struct ClientKey: AssignKey {
-        typealias Value = ApiTokensContext.Client
+        typealias Value = OrganizationsContext.Client
     }
 }
 
 extension Connection {
     /// The API client the token authenticated. Only the API's routes have one.
-    var apiClient: ApiTokensContext.Client {
+    var apiClient: OrganizationsContext.Client {
         get throws {
             guard let client = self[API.ClientKey.self] else {
                 throw NexusHTTPError(.unauthorized, message: "Send a token")

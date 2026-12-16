@@ -148,7 +148,7 @@ func auditLogIsLive() async throws {
         let followed = try await page.handleInfo(.changed, state: state, conn: conn)
         #expect(page.render(followed).html.contains("monitor.created"))
 
-        let admin = try await MembersContext(member: #require(Member.of(ada, in: acme.id, repo: repo)), repo: repo)
+        let admin = try await OrganizationsContext(member: #require(Member.of(ada, in: acme.id, repo: repo)), repo: repo)
         try await admin.changeRole(olives, to: .responder, external: false, reason: "On call now")
         let closed = try await page.handleInfo(.changed, state: followed, conn: conn)
         #expect(page.render(closed).html.contains("Access removed"))

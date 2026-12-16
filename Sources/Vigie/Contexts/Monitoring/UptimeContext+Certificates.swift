@@ -2,38 +2,24 @@ import Roost
 
 /// Certificate expiry for https monitors: which certificates to read, what a read
 /// changes, and when the owner hears about it.
-struct CertificatesContext {
-    static let readEvery: TimeInterval = 86400
-    static let warningWindow: TimeInterval = 14 * 86400
-
-    let repo: any Repo
-    let mailer: any MailDelivery
-    let jobs: (any RoostJobQueue)?
-
-    init(repo: any Repo, mailer: any MailDelivery = Mailer.delivery, jobs: (any RoostJobQueue)? = nil) {
-        self.repo = repo
-        self.mailer = mailer
-        self.jobs = jobs
-    }
-
-    init(_ context: JobContext) {
-        self.init(repo: context.repo(), mailer: context.mailer, jobs: context.queue)
-    }
+extension UptimeContext {
+    static let certificateReadEvery: TimeInterval = 86400
+    static let certificateWarningWindow: TimeInterval = 14 * 86400
 
     /// The https monitors whose certificate was never read, or not for a day.
-    func due(at now: Date) async throws -> [Monitor] {
+    func certificatesDue(at now: Date) async throws -> [Monitor] {
         let monitors = try await repo.query(Monitor.self).where { $0.kind == "http" && $0.archivedAt.isNull() }.all()
             .filter { $0.tlsEndpoint != nil }
         let reads = try await repo.query(MonitorCertificate.self).all()
         let lastRead = Dictionary(uniqueKeysWithValues: reads.map { ($0.monitorId, $0.checkedAt) })
         return monitors.filter { monitor in
-            lastRead[monitor.id].map { now.timeIntervalSince($0) >= Self.readEvery } ?? true
+            lastRead[monitor.id].map { now.timeIntervalSince($0) >= Self.certificateReadEvery } ?? true
         }
     }
 
     /// Keeps a read's result, `nil` when the read failed, and warns the owner when the
     /// certificate enters its last 14 days.
-    func record(_ expiry: Date?, for monitor: Monitor, at now: Date = .now) async throws {
+    func recordCertificate(_ expiry: Date?, for monitor: Monitor, at now: Date = .now) async throws {
         let id = monitor.id
         let webhooks = jobs != nil
         try await repo.transaction { tx in
@@ -78,8 +64,8 @@ struct CertificatesContext {
     /// Whether a certificate expiring at `expiry` needs a warning: in its last 14 days and
     /// not warned about since they began. A renewed certificate gets its own warning.
     static func warns(expiry: Date, lastWarning: Date?, at now: Date) -> Bool {
-        guard expiry.timeIntervalSince(now) <= warningWindow else { return false }
-        return lastWarning.map { $0 < expiry.addingTimeInterval(-warningWindow) } ?? true
+        guard expiry.timeIntervalSince(now) <= certificateWarningWindow else { return false }
+        return lastWarning.map { $0 < expiry.addingTimeInterval(-certificateWarningWindow) } ?? true
     }
 
     /// "expires in 12 days", "expires today" or "expired 3 days ago".

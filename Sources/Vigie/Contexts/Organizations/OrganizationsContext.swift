@@ -1,9 +1,37 @@
 import Roost
 
-struct OrganizationsContext {
+/// The Organizations domain's façade: organizations, their members, invitations and API
+/// tokens, one file each. Creating an organization or joining one needs no member; what a
+/// member does (the members, the tokens) reads `actor`.
+struct OrganizationsContext: Sendable {
     static let sessionKey = "organization_id"
 
     let repo: any Repo
+    /// Who acts; nil for registration, invitations' links and jobs.
+    let member: Member?
+    let mailer: any MailDelivery
+
+    init(repo: any Repo, member: Member? = nil, mailer: any MailDelivery = Mailer.delivery) {
+        self.repo = repo
+        self.member = member
+        self.mailer = mailer
+    }
+
+    init(member: Member, repo: any Repo, mailer: any MailDelivery = Mailer.delivery) {
+        self.init(repo: repo, member: member, mailer: mailer)
+    }
+
+    init(_ conn: Connection, member: Member? = nil) {
+        self.init(repo: conn.repo(), member: member, mailer: conn.mailer)
+    }
+
+    /// The member acting, for what only a member does.
+    var actor: Member {
+        get throws {
+            guard let member else { throw NexusHTTPError(.forbidden, message: "Sign in to an organization first") }
+            return member
+        }
+    }
 
     /// Creates an organization with `admin` as its first admin, and records it.
     func create(name: String, admin: User) async throws -> (Organization, Membership) {
@@ -142,6 +170,19 @@ struct OrganizationsContext {
         return try await repo.query(User.self)
             .where { $0.id.in(responders.map(\.userId)) }
             .orderBy(\.email, .asc).all().map(\.email)
+    }
+
+    static func problem(_ field: String, _ message: String) -> ValidationErrors {
+        var errors = ValidationErrors()
+        errors.add(field: field, message)
+        return errors
+    }
+
+    /// A rule that refuses the change: the form shows it above its buttons.
+    static func refusal(_ message: String) -> ValidationErrors {
+        var errors = ValidationErrors()
+        errors.add(message)
+        return errors
     }
 }
 

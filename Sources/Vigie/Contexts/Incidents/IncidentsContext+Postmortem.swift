@@ -3,32 +3,29 @@ import Roost
 /// The parts of a post-mortem written once the room has closed: what the incident did to
 /// customers, and what it leaves to do. Admins and responders write them; every member of
 /// the incident's organization reads them. The feed stays as it closed.
-struct PostmortemContext: Sendable {
+extension IncidentsContext {
     static let impactLimit = 2000
-    static let titleLimit = 200
-
-    let member: Member
-    let repo: any Repo
+    static let followUpTitleLimit = 200
 
     /// A follow-up as the post-mortem lists it.
-    struct Line: Sendable {
+    struct FollowUpLine: Sendable {
         let followUp: FollowUp
         let owner: Person?
         let doneBy: Person?
     }
 
     /// The incident's follow-ups, the oldest first.
-    func followUps(of incident: UUID) async throws -> [Line] {
+    func followUps(of incident: UUID) async throws -> [FollowUpLine] {
         let items = try await repo.query(FollowUp.self).where { $0.incidentId == incident }.orderBy(\.createdAt, .asc).all()
         let ids = Set(items.compactMap(\.ownerId) + items.compactMap(\.doneBy))
         let people = ids.isEmpty ? [:] : Dictionary(
             uniqueKeysWithValues: try await repo.query(User.self).where { $0.id.in(Array(ids)) }.all().map { ($0.id, $0.person) }
         )
-        return items.map { Line(followUp: $0, owner: $0.ownerId.flatMap { people[$0] }, doneBy: $0.doneBy.flatMap { people[$0] }) }
+        return items.map { FollowUpLine(followUp: $0, owner: $0.ownerId.flatMap { people[$0] }, doneBy: $0.doneBy.flatMap { people[$0] }) }
     }
 
     /// The organization's active members, who can own a follow-up, by name.
-    func owners() async throws -> [Person] {
+    func followUpOwners() async throws -> [Person] {
         let organizationId = member.organizationId
         let memberships = try await repo.query(Membership.self)
             .where { $0.organizationId == organizationId && $0.deactivatedAt.isNull() }
@@ -56,7 +53,7 @@ struct PostmortemContext: Sendable {
     func addFollowUp(to incident: UUID, title: String, owner: UUID?) async throws -> FollowUp {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw Self.problem("title", "Say what needs doing") }
-        guard title.count <= Self.titleLimit else { throw Self.problem("title", "Keep it under 200 characters") }
+        guard title.count <= Self.followUpTitleLimit else { throw Self.problem("title", "Keep it under 200 characters") }
         let closed = try await closedIncident(incident)
         if let owner, try await OrganizationsContext(repo: repo).activeMembership(of: owner, in: member.organizationId) == nil {
             throw Self.problem("owner", "Choose a member of the organization")
@@ -70,7 +67,7 @@ struct PostmortemContext: Sendable {
     }
 
     /// Ticks the follow-up done, or not done again.
-    func toggle(_ id: UUID, of incident: UUID) async throws {
+    func toggleFollowUp(_ id: UUID, of incident: UUID) async throws {
         let closed = try await closedIncident(incident)
         guard let followUp = try await repo.get(FollowUp.self, id: id), followUp.incidentId == closed.id else {
             throw NexusHTTPError(.notFound, message: "No follow-up here")
@@ -92,9 +89,4 @@ struct PostmortemContext: Sendable {
         return incident
     }
 
-    private static func problem(_ field: String, _ message: String) -> ValidationErrors {
-        var errors = ValidationErrors()
-        errors.add(field: field, message)
-        return errors
-    }
 }

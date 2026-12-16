@@ -5,8 +5,8 @@ import Testing
 @testable import Vigie
 
 /// What the user does in the organization, through its members context.
-private func members(as user: User, in organization: Organization, repo: any Repo) async throws -> MembersContext {
-    try await MembersContext(member: #require(Member.of(user, in: organization.id, repo: repo)), repo: repo)
+private func members(as user: User, in organization: Organization, repo: any Repo) async throws -> OrganizationsContext {
+    try await OrganizationsContext(member: #require(Member.of(user, in: organization.id, repo: repo)), repo: repo)
 }
 
 private func trail(of organization: UUID, in repo: any Repo) async throws -> [AuditEvent] {
@@ -23,7 +23,7 @@ func lastAdminStays() async throws {
         let ada = try await makeUser("ada@vigie.test", in: repo)
         let acme = try await makeOrganization("Acme", admin: ada, in: repo)
         let admin = try await members(as: ada, in: acme, repo: repo)
-        let adas = admin.member.membership.id
+        let adas = try admin.actor.membership.id
         func refusesTheLastAdmin(_ attempt: @Sendable () async throws -> Void) async {
             let error = await #expect(throws: ValidationErrors.self) { try await attempt() }
             #expect(messages(error) == ["An organization keeps at least one active admin"])
@@ -138,7 +138,7 @@ func everyoneSeesTheMembers() async throws {
         try await members(as: ada, in: acme, repo: repo).deactivate(rexs, reason: "Contract ended")
 
         for user in [olive, ada] {
-            let list = try await members(as: user, in: acme, repo: repo).list()
+            let list = try await members(as: user, in: acme, repo: repo).members()
             // Active members first, the deactivated after.
             #expect(list.map(\.user.email) == ["ada@vigie.test", "olive@vigie.test", "rex@vigie.test"])
         }
@@ -146,7 +146,7 @@ func everyoneSeesTheMembers() async throws {
         for attempt in [
             { try await observer.changeRole(rexs, to: .admin, external: false, reason: "Why not") },
             { try await observer.reactivate(rexs, as: .responder, reason: "Why not") },
-            { _ = try await OrganizationsContext(repo: repo).rename(acme.id, to: "Olive Corp", by: observer.member) },
+            { _ = try await OrganizationsContext(repo: repo).rename(acme.id, to: "Olive Corp", by: observer.actor) },
         ] as [@Sendable () async throws -> Void] {
             let error = await #expect(throws: NexusHTTPError.self) { try await attempt() }
             #expect(error?.status == .forbidden)

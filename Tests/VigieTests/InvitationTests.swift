@@ -19,8 +19,8 @@ private struct Acme {
         admin = try await #require(Member.of(ada, in: organization.id, repo: repo))
     }
 
-    var invitations: InvitationsContext {
-        InvitationsContext(repo: repo, mailer: mailer)
+    var invitations: OrganizationsContext {
+        OrganizationsContext(repo: repo, mailer: mailer)
     }
 
     @discardableResult
@@ -100,13 +100,13 @@ func staleInvitationsAreRefused() async throws {
         let dave = try await makeUser("dave@example.com", in: repo)
 
         try await acme.invitations.accept(token: accepted, as: alice)
-        let carols = try #require(try await acme.invitations.pending(token: expired))
+        let carols = try #require(try await acme.invitations.invitation(token: expired))
         _ = try await repo.update(Invitation.self, id: carols.id, Changes<Invitation>().setting(\.expiresAt, to: Date.now.addingTimeInterval(-1)))
-        let daves = try #require(try await acme.invitations.pending(token: revoked))
-        try await acme.invitations.revoke(daves.id, by: acme.admin)
+        let daves = try #require(try await acme.invitations.invitation(token: revoked))
+        try await acme.invitations.revokeInvitation(daves.id, by: acme.admin)
 
         for (token, user) in [(accepted, alice), (expired, carol), (revoked, dave), ("made-up", dave)] {
-            #expect(try await acme.invitations.pending(token: token) == nil)
+            #expect(try await acme.invitations.invitation(token: token) == nil)
             let error = await #expect(throws: ValidationErrors.self) { try await acme.invitations.accept(token: token, as: user) }
             #expect(messages(error) == ["This invitation has expired or was already used"])
         }
@@ -124,9 +124,9 @@ func invitingAgainResends() async throws {
         let acme = try await Acme(repo)
         let first = try await acme.invite("alice@example.com")
         let second = try await acme.invite("alice@example.com", as: .observer)
-        #expect(try await acme.invitations.pending(token: first) == nil)
-        #expect(try await acme.invitations.pending(token: second)?.role == .observer)
-        #expect(try await acme.invitations.open(in: acme.organization.id).count == 1)
+        #expect(try await acme.invitations.invitation(token: first) == nil)
+        #expect(try await acme.invitations.invitation(token: second)?.role == .observer)
+        #expect(try await acme.invitations.openInvitations(in: acme.organization.id).count == 1)
         #expect(await acme.mailer.sentEmails.count == 2)
         let resent = try await acme.trail().last
         #expect(try details(resent) == ["email": "alice@example.com", "role": "observer", "resent": "yes"])
@@ -142,7 +142,7 @@ func invitingAMember() async throws {
         var error = await #expect(throws: ValidationErrors.self) { try await acme.invite("Rex@vigie.test") }
         #expect(error?.fieldErrors["email"] == ["Already a member"])
 
-        try await MembersContext(member: acme.admin, repo: repo).deactivate(rexs, reason: "Contract ended")
+        try await OrganizationsContext(member: acme.admin, repo: repo).deactivate(rexs, reason: "Contract ended")
         error = await #expect(throws: ValidationErrors.self) { try await acme.invite("rex@vigie.test") }
         #expect(error?.fieldErrors["email"] == ["Reactivate this member instead"])
         #expect(await acme.mailer.sentEmails.isEmpty)
@@ -159,7 +159,7 @@ func onlyAdminsInvite() async throws {
         let invitation = try await acme.invitations.invite(email: "alice@example.com", role: .responder, external: false, by: acme.admin).invitation
         for attempt in [
             { _ = try await acme.invitations.invite(email: "bob@example.com", role: .responder, external: false, by: responder) },
-            { try await acme.invitations.revoke(invitation.id, by: responder) },
+            { try await acme.invitations.revokeInvitation(invitation.id, by: responder) },
         ] as [@Sendable () async throws -> Void] {
             let error = await #expect(throws: NexusHTTPError.self) { try await attempt() }
             #expect(error?.status == .forbidden)
@@ -175,7 +175,7 @@ func invitationsAreChecked() async throws {
         #expect(messages(error) == ["An admin is always internal"])
         error = await #expect(throws: ValidationErrors.self) { try await acme.invite("alice") }
         #expect(error?.fieldErrors["email"] == ["Enter a valid email address"])
-        #expect(try await acme.invitations.open(in: acme.organization.id).isEmpty)
+        #expect(try await acme.invitations.openInvitations(in: acme.organization.id).isEmpty)
     }
 }
 
@@ -283,7 +283,7 @@ func organizationPageInvites() async throws {
         #expect(await page.html.contains("<h2>Invited</h2>"))
         #expect(await acme.mailer.sentEmails.count == 1)
 
-        let invitation = try #require(try await acme.invitations.open(in: acme.organization.id).first)
+        let invitation = try #require(try await acme.invitations.openInvitations(in: acme.organization.id).first)
         let resent = try await page.handle(LiveEvent(name: "resend", values: ["id": [invitation.id.uuidString]]))
         #expect(resent.navigation == nil)
         #expect(await page.html.contains("Invitation sent again to alice@example.com."))
@@ -294,7 +294,7 @@ func organizationPageInvites() async throws {
         #expect(await !observer.html.contains("alice@example.com"))
         #expect(await !observer.html.contains(#"id="organization-modal""#))
 
-        let fresh = try #require(try await acme.invitations.open(in: acme.organization.id).first)
+        let fresh = try #require(try await acme.invitations.openInvitations(in: acme.organization.id).first)
         let revoke = try await open("/organization?revoke=\(fresh.id)", as: acme.ada)
         #expect(await revoke.html.contains("Revoke the invitation to alice@example.com?"))
         _ = try await revoke.handle(LiveEvent(name: "revoke", values: [:]))

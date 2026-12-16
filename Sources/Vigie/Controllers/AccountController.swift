@@ -57,7 +57,7 @@ struct AccountController: Controller {
         let user = try reader(conn)
         let phone = conn.bodyParams["phone"] ?? ""
         do {
-            try await PhonesContext(repo: conn.repo()).sendCode(to: phone, for: user)
+            try await AccountsContext(repo: conn.repo()).sendPhoneCode(to: phone, for: user)
             return conn.putFlash(.info, "Code sent").redirect(to: "/account#phone")
         } catch let errors as ValidationErrors {
             var view = try await page(conn, user)
@@ -69,7 +69,7 @@ struct AccountController: Controller {
     static func confirmPhone(_ conn: Connection) async throws -> Connection {
         let user = try reader(conn)
         do {
-            try await PhonesContext(repo: conn.repo()).confirm(conn.bodyParams["code"] ?? "", for: user)
+            try await AccountsContext(repo: conn.repo()).confirmPhone(conn.bodyParams["code"] ?? "", for: user)
             return conn.putFlash(.info, "Number confirmed").redirect(to: "/account#phone")
         } catch let errors as ValidationErrors {
             // Even an expired code: the form that says so stays on the page.
@@ -81,13 +81,13 @@ struct AccountController: Controller {
 
     static func removePhone(_ conn: Connection) async throws -> Connection {
         let user = try reader(conn)
-        try await PhonesContext(repo: conn.repo()).remove(for: user)
+        try await AccountsContext(repo: conn.repo()).removePhone(for: user)
         return conn.putFlash(.info, "Number removed").redirect(to: "/account#phone")
     }
 
     /// The account page as `user` left it: with the code on its way, until it expires at `now`.
     private static func page(_ conn: Connection, _ user: User, now: Date = .now) async throws -> AccountView {
-        try AccountView(user: user, pending: await PhonesContext(repo: conn.repo()).pending(for: user, now: now))
+        try AccountView(user: user, pending: await AccountsContext(repo: conn.repo()).pendingPhoneCode(for: user, now: now))
     }
 
     private static func reader(_ conn: Connection) throws -> User {

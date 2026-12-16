@@ -1,16 +1,13 @@
 import Roost
 
-/// An organization's API tokens. Admins create and revoke them; each change goes to the
+/// The organization's API tokens. Admins create and revoke them; each change goes to the
 /// audit log. A request authenticates with `authenticate(_:)`.
-struct ApiTokensContext: Sendable {
-    static let nameLimit = 60
+extension OrganizationsContext {
+    static let tokenNameLimit = 60
     /// Live tokens an organization can have at once.
-    static let limit = 20
+    static let tokenLimit = 20
     /// How stale `last_used_at` may be: a script calling every second writes once a minute.
     static let usageGranularity: TimeInterval = 60
-
-    let member: Member
-    let repo: any Repo
 
     /// What an API request acts as: the token, and the admin it acts for.
     struct Client: Sendable {
@@ -28,8 +25,8 @@ struct ApiTokensContext: Sendable {
     }
 
     /// The live tokens, the newest first, with who created each.
-    func list() async throws -> [(token: ApiToken, creator: String)] {
-        try authorize()
+    func tokens() async throws -> [(token: ApiToken, creator: String)] {
+        let member = try authorizeTokens()
         let organizationId = member.organizationId
         let tokens = try await repo.query(ApiToken.self)
             .where { $0.organizationId == organizationId && $0.revokedAt.isNull() }
@@ -41,13 +38,13 @@ struct ApiTokensContext: Sendable {
     }
 
     /// Creates a token, and returns it with its secret: nothing else ever shows the secret.
-    func create(name: String, access: ApiToken.Access) async throws -> (token: ApiToken, secret: String) {
-        try authorize()
+    func createToken(name: String, access: ApiToken.Access) async throws -> (token: ApiToken, secret: String) {
+        let member = try authorizeTokens()
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         var errors = ValidationErrors()
         if name.isEmpty {
             errors.add(field: "name", "Name the token after what uses it")
-        } else if name.count > Self.nameLimit {
+        } else if name.count > Self.tokenNameLimit {
             errors.add(field: "name", "Keep the name under 60 characters")
         }
         guard errors.isValid else { throw errors }
@@ -61,7 +58,7 @@ struct ApiTokensContext: Sendable {
             let live = try await tx.query(ApiToken.self)
                 .where { $0.organizationId == organizationId && $0.revokedAt.isNull() }
                 .all().count
-            guard live < Self.limit else { throw Self.refusal("An organization has 20 tokens at most: revoke one first") }
+            guard live < Self.tokenLimit else { throw Self.refusal("An organization has 20 tokens at most: revoke one first") }
             var token = ApiToken()
             token.organizationId = organizationId
             token.name = name
@@ -81,8 +78,8 @@ struct ApiTokensContext: Sendable {
     }
 
     /// Revokes a token: the next request that sends it gets a 401.
-    func revoke(_ id: UUID, reason: String? = nil) async throws {
-        try authorize()
+    func revokeToken(_ id: UUID, reason: String? = nil) async throws {
+        let member = try authorizeTokens()
         let organizationId = member.organizationId
         let user = member.user
         try await repo.atomically { tx in
@@ -118,15 +115,12 @@ struct ApiTokensContext: Sendable {
         return Client(token: token, member: member)
     }
 
-    private func authorize() throws {
+    private func authorizeTokens() throws -> Member {
+        let member = try actor
         guard member.can(.manageMembers) else {
             throw NexusHTTPError(.forbidden, message: "Only admins manage API tokens")
         }
+        return member
     }
 
-    private static func refusal(_ message: String) -> ValidationErrors {
-        var errors = ValidationErrors()
-        errors.add(message)
-        return errors
-    }
 }

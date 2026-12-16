@@ -80,7 +80,7 @@ struct AuditLive: LivePage {
         let repo = conn.repo()
         (next.events, next.pagination) = try await AuditLog.page(page, of: state.organizationId, matching: state.filter, in: repo)
         next.organization = try await repo.get(Organization.self, id: state.organizationId)
-        next.people = try await MembersContext(member: member, repo: repo).list()
+        next.people = try await OrganizationsContext(member: member, repo: repo).members()
             .sorted { $0.user.displayName.localizedCaseInsensitiveCompare($1.user.displayName) == .orderedAscending }
             .map { (value: $0.user.id.uuidString, label: $0.user.displayName) }
         next.canManage = member.can(.manageMembers)

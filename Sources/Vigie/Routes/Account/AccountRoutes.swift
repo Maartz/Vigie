@@ -6,7 +6,7 @@ func accountRoutes() -> [Route] {
     POST("/account/name", AccountController.self, .rename)
     POST("/account/password", AccountController.self, .password)
     scope("/", through: [rateLimit(
-        max: PhonesContext.codesPerHour, windowSeconds: 60 * 60, by: .custom { $0.currentUser(User.self)?.id.uuidString },
+        max: AccountsContext.phoneCodesPerHour, windowSeconds: 60 * 60, by: .custom { $0.currentUser(User.self)?.id.uuidString },
         message: "Too many codes. Try again in an hour.", name: "phone-codes"
     )]) {
         POST("/account/phone", AccountController.self, .phone)

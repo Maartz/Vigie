@@ -39,12 +39,12 @@ private struct Acme {
         foreign = try await makeMonitor("Globex site", for: gus, in: repo)
     }
 
-    func tokens(_ user: User) async throws -> ApiTokensContext {
-        try await ApiTokensContext(member: #require(Member.of(user, in: acme.id, repo: repo)), repo: repo)
+    func tokens(_ user: User) async throws -> OrganizationsContext {
+        try await OrganizationsContext(member: #require(Member.of(user, in: acme.id, repo: repo)), repo: repo)
     }
 
     func secret(_ name: String = "Deploy", access: ApiToken.Access = .read) async throws -> String {
-        try await tokens(ada).create(name: name, access: access).secret
+        try await tokens(ada).createToken(name: name, access: access).secret
     }
 }
 
@@ -57,7 +57,7 @@ func tokensAreAdminsOnly() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let acme = try await Acme(repo)
         let admin = try await acme.tokens(acme.ada)
-        let (token, secret) = try await admin.create(name: "  Deploy script ", access: .write)
+        let (token, secret) = try await admin.createToken(name: "  Deploy script ", access: .write)
         #expect(secret.hasPrefix("vig_") && secret.count > 40)
         #expect(token.name == "Deploy script")
         #expect(token.prefix == String(secret.prefix(12)))
@@ -65,23 +65,23 @@ func tokensAreAdminsOnly() async throws {
         #expect(stored.tokenHash == Auth.sha256Hex(secret))
         #expect(stored.tokenHash != secret)
 
-        let blank = await #expect(throws: ValidationErrors.self) { try await admin.create(name: " ", access: .read) }
+        let blank = await #expect(throws: ValidationErrors.self) { try await admin.createToken(name: " ", access: .read) }
         #expect(messages(blank) == ["Name the token after what uses it"])
 
         let rex = try await acme.tokens(acme.rex)
-        await #expect(throws: NexusHTTPError.self) { try await rex.create(name: "Mine", access: .write) }
-        await #expect(throws: NexusHTTPError.self) { try await rex.list() }
+        await #expect(throws: NexusHTTPError.self) { try await rex.createToken(name: "Mine", access: .write) }
+        await #expect(throws: NexusHTTPError.self) { try await rex.tokens() }
 
-        try await admin.revoke(token.id)
-        #expect(try await admin.list().isEmpty)
-        await #expect(throws: NexusHTTPError.self) { try await admin.revoke(token.id) }
+        try await admin.revokeToken(token.id)
+        #expect(try await admin.tokens().isEmpty)
+        await #expect(throws: NexusHTTPError.self) { try await admin.revokeToken(token.id) }
         let actions = try await AuditLog.events(of: acme.acme.id, in: repo).map(\.action)
         #expect(actions.prefix(2) == ["api_token.revoked", "api_token.created"])
 
         for index in 1...20 {
-            _ = try await admin.create(name: "Script \(index)", access: .read)
+            _ = try await admin.createToken(name: "Script \(index)", access: .read)
         }
-        let full = await #expect(throws: ValidationErrors.self) { try await admin.create(name: "One more", access: .read) }
+        let full = await #expect(throws: ValidationErrors.self) { try await admin.createToken(name: "One more", access: .read) }
         #expect(messages(full) == ["An organization has 20 tokens at most: revoke one first"])
     }
 }
@@ -91,7 +91,7 @@ func readingTheAPI() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let acme = try await Acme(repo)
         let secret = try await acme.secret()
-        let rex = try await acme.tokens(acme.rex).member
+        let rex = try await acme.tokens(acme.rex).actor
         try await IncidentsContext(member: rex, repo: repo).publish(acme.incident, stage: .identified, message: "The payment provider is down.")
         let app = try await TestApp(Vigie.self, repository: repo)
 
@@ -154,8 +154,8 @@ func refusedWithoutToken() async throws {
         #expect(try await browser.get("/api/v1/monitors").status.code == 401)
 
         // A revoked token stops at once, and so does one whose admin isn't one anymore.
-        let revoked = try await acme.tokens(acme.ada).create(name: "Old", access: .read)
-        try await acme.tokens(acme.ada).revoke(revoked.token.id)
+        let revoked = try await acme.tokens(acme.ada).createToken(name: "Old", access: .read)
+        try await acme.tokens(acme.ada).revokeToken(revoked.token.id)
         #expect(try await app.get("/api/v1/monitors", headers: bearer(revoked.secret)).status.code == 401)
         let secret = try await acme.secret()
         #expect(try await app.get("/api/v1/monitors", headers: bearer(secret)).status.code == 200)
@@ -263,15 +263,15 @@ func tokensOnTheOrganizationPage() async throws {
         #expect(html.contains(#/id="token-secret"[^>]*esw-ignore/#))
         #expect(html.contains(#/class="secret-warning"[^>]*hidden/#))
         let secret = try #require(html.firstMatch(of: #/vig_[A-Za-z0-9_-]{30,}/#)).0
-        #expect(try await ApiTokensContext.authenticate(String(secret), repo: repo)?.token.access == .write)
+        #expect(try await OrganizationsContext.authenticate(String(secret), repo: repo)?.token.access == .write)
         #expect(html.contains("Read and write"))
         #expect(html.contains("Never used"))
 
-        let token = try #require(try await acme.tokens(acme.ada).list().first?.token)
+        let token = try #require(try await acme.tokens(acme.ada).tokens().first?.token)
         let revoking = try await connect(OrganizationLive(), at: "/organization/tokens?revoke-token=\(token.id)", as: acme.ada, in: acme.acme.id, repo: repo)
         #expect(await revoking.html.contains("Revoke the token “Deploy”?"))
         _ = try await revoking.handle(LiveEvent(name: "revoke-token", values: [:]))
         #expect(await revoking.html.contains("The token “Deploy” no longer works."))
-        #expect(try await ApiTokensContext.authenticate(String(secret), repo: repo) == nil)
+        #expect(try await OrganizationsContext.authenticate(String(secret), repo: repo) == nil)
     }
 }

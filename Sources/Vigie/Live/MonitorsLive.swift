@@ -224,7 +224,7 @@ struct MonitorsLive: LivePage {
         next.onCall = try await OnCallContext(member: member, repo: conn.repo()).headline()
         next.noResponder = false
         if member.can(.manageMembers) {
-            next.noResponder = try await !MembersContext(member: member, repo: conn.repo()).hasActiveResponder()
+            next.noResponder = try await !OrganizationsContext(member: member, repo: conn.repo()).hasActiveResponder()
         }
         return next
     }

@@ -34,7 +34,7 @@ struct InvitationController: Controller {
             throw NexusHTTPError(.unauthorized, message: "Log in first")
         }
         do {
-            let membership = try await InvitationsContext(conn).accept(token: token, as: user)
+            let membership = try await OrganizationsContext(conn).accept(token: token, as: user)
             return try await welcome(conn, to: membership)
         } catch let errors as ValidationErrors {
             return conn.putFlash(.error, errors.modelErrors.joined(separator: ". ")).redirect(to: "/invitations/\(token)")

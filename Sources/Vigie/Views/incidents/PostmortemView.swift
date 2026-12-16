@@ -27,7 +27,7 @@ struct PostmortemView {
         "/incidents/\(postmortem.incident.id)/follow-ups"
     }
 
-    func togglePath(_ line: PostmortemContext.Line) -> String {
+    func togglePath(_ line: IncidentsContext.FollowUpLine) -> String {
         "\(followUpsPath)/\(line.followUp.id)"
     }
 
@@ -54,16 +54,16 @@ struct PostmortemView {
         return openCount == 0 ? "All \(total) done" : "\(openCount) of \(total) still to do"
     }
 
-    func doneNote(_ line: PostmortemContext.Line) -> String {
+    func doneNote(_ line: IncidentsContext.FollowUpLine) -> String {
         guard let doneAt = line.followUp.doneAt else { return "" }
         return "Done \(UTC.minute(doneAt)) UTC" + (line.doneBy.map { " by \($0.displayName)" } ?? "")
     }
 
-    func itemClass(_ line: PostmortemContext.Line) -> String {
+    func itemClass(_ line: IncidentsContext.FollowUpLine) -> String {
         line.followUp.isDone ? "follow-up done" : "follow-up"
     }
 
-    func toggleLabel(_ line: PostmortemContext.Line) -> String {
+    func toggleLabel(_ line: IncidentsContext.FollowUpLine) -> String {
         line.followUp.isDone ? "Mark “\(line.followUp.title)” as not done" : "Mark “\(line.followUp.title)” as done"
     }
 }

@@ -12,10 +12,10 @@ struct Postmortem: Sendable {
     let cause: String
     /// What it did to customers; nil until someone writes it.
     let impact: String?
-    let followUps: [PostmortemContext.Line]
+    let followUps: [IncidentsContext.FollowUpLine]
 
     /// nil while the incident is open: a post-mortem needs its cause.
-    init?(room: IncidentRoom, followUps: [PostmortemContext.Line] = []) {
+    init?(room: IncidentRoom, followUps: [IncidentsContext.FollowUpLine] = []) {
         guard let closedAt = room.incident.closedAt else { return nil }
         incident = room.incident
         monitor = room.monitor
@@ -28,7 +28,7 @@ struct Postmortem: Sendable {
     }
 
     /// "- [x] Alert on the certificate's expiry (Rex Alvarez, done 2026-12-09 10:12 UTC)".
-    static func item(_ line: PostmortemContext.Line) -> String {
+    static func item(_ line: IncidentsContext.FollowUpLine) -> String {
         var details = [line.owner?.displayName ?? "nobody yet"]
         if let doneAt = line.followUp.doneAt {
             details.append("done \(UTC.minute(doneAt)) UTC")

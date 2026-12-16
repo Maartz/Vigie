@@ -342,7 +342,7 @@ func postmortemWrittenParts() async throws {
         let monitorId = monitor.id
         let incident = try #require(try await repo.query(Incident.self).where { $0.monitorId == monitorId }.first()).id
         let adaMember = try #require(try await Member.of(ada, in: acme.id, repo: repo))
-        let context = PostmortemContext(member: adaMember, repo: repo)
+        let context = IncidentsContext(member: adaMember, repo: repo)
 
         // Not before it closes.
         let early = await #expect(throws: NexusHTTPError.self) { try await context.writeImpact(incident, "Nobody could pay.") }

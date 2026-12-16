@@ -72,28 +72,27 @@ struct IncidentController: Controller {
         guard let id = conn.param("followUp", as: UUID.self) else {
             throw NexusHTTPError(.notFound, message: "No follow-up here")
         }
-        try await context.toggle(id, of: postmortem.incident.id)
+        try await context.toggleFollowUp(id, of: postmortem.incident.id)
         return conn.redirect(to: "/incidents/\(postmortem.incident.id)/postmortem#follow-ups")
     }
 
     private static func page(_ conn: Connection, impactForm: FormValues? = nil, followUpForm: FormValues? = nil) async throws -> Connection {
         let (postmortem, context) = try await load(conn)
-        var view = try await PostmortemView(postmortem: postmortem, canWrite: context.canWrite, owners: context.owners())
+        var view = try await PostmortemView(postmortem: postmortem, canWrite: context.canWrite, owners: context.followUpOwners())
         view.impactForm = impactForm
         view.followUpForm = followUpForm ?? FormValues([:])
         let failed = impactForm != nil || followUpForm != nil
         return try conn.render(view, title: "Post-mortem: \(postmortem.title)", status: failed ? .unprocessableContent : .ok)
     }
 
-    private static func load(_ conn: Connection) async throws -> (Postmortem, PostmortemContext) {
+    private static func load(_ conn: Connection) async throws -> (Postmortem, IncidentsContext) {
         guard let id = conn.param("id", as: UUID.self) else {
             throw NexusHTTPError(.notFound, message: "No incident here")
         }
         let incidents = try await IncidentsContext(conn, incident: id)
-        let context = PostmortemContext(member: incidents.member, repo: incidents.repo)
-        guard let postmortem = try await Postmortem(room: incidents.room(id), followUps: context.followUps(of: id)) else {
+        guard let postmortem = try await Postmortem(room: incidents.room(id), followUps: incidents.followUps(of: id)) else {
             throw NexusHTTPError(.conflict, message: "Close the incident first: its post-mortem needs the cause")
         }
-        return (postmortem, context)
+        return (postmortem, incidents)
     }
 }

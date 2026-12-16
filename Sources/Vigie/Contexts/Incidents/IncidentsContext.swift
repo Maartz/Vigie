@@ -197,13 +197,13 @@ struct IncidentsContext: Sendable {
         return try await repo.get(User.self, id: user)?.person
     }
 
-    private static func problem(_ field: String, _ message: String) -> ValidationErrors {
+    static func problem(_ field: String, _ message: String) -> ValidationErrors {
         var errors = ValidationErrors()
         errors.add(field: field, message)
         return errors
     }
 
-    private static func refusal(_ message: String) -> ValidationErrors {
+    static func refusal(_ message: String) -> ValidationErrors {
         var errors = ValidationErrors()
         errors.add(message)
         return errors

@@ -12,14 +12,14 @@ enum PhoneNumber {
     }
 }
 
-struct PhonesContext: Sendable {
-    let repo: any Repo
+/// The account's phone number: a code by text confirms it, and only a confirmed number
+/// gets pages.
+extension AccountsContext {
+    static let phoneCodeLifetime: TimeInterval = 10 * 60
+    static let phoneCodeAttempts = 5
+    static let phoneCodesPerHour = 5
 
-    static let codeLifetime: TimeInterval = 10 * 60
-    static let maxAttempts = 5
-    static let codesPerHour = 5
-
-    func sendCode(to raw: String, for user: User, now: Date = .now) async throws {
+    func sendPhoneCode(to raw: String, for user: User, now: Date = .now) async throws {
         guard let phone = PhoneNumber.normalized(raw) else {
             throw Self.problem("phone", "Write the number with its country code, like +1 1234 1234 12")
         }
@@ -30,7 +30,7 @@ struct PhonesContext: Sendable {
             throw Self.problem("phone", "This number belongs to another account")
         }
 
-        let code = Self.newCode()
+        let code = Self.newPhoneCode()
         try await repo.atomically { tx in
             if let earlier = try await tx.query(PhoneCode.self).where({ $0.userId == userId }).first() {
                 try await tx.delete(PhoneCode.self, id: earlier.id)
@@ -39,7 +39,7 @@ struct PhonesContext: Sendable {
             pending.userId = userId
             pending.phone = phone
             pending.hashedCode = Auth.sha256Hex(code)
-            pending.expiresAt = now.addingTimeInterval(Self.codeLifetime)
+            pending.expiresAt = now.addingTimeInterval(Self.phoneCodeLifetime)
             _ = try await tx.insert(pending)
         }
 
@@ -49,7 +49,7 @@ struct PhonesContext: Sendable {
     }
 
     @discardableResult
-    func confirm(_ code: String, for user: User, now: Date = .now) async throws -> User {
+    func confirmPhone(_ code: String, for user: User, now: Date = .now) async throws -> User {
         let userId = user.id
         guard let pending = try await repo.query(PhoneCode.self).where({ $0.userId == userId }).first() else {
             throw Self.problem("code", "Ask for a code first")
@@ -62,7 +62,7 @@ struct PhonesContext: Sendable {
         // at once can't both have the fifth try.
         let tries = try await repo.executeRawQuery("""
         UPDATE phone_codes SET attempts = attempts + 1
-        WHERE id = \(pending.id) AND attempts < \(Self.maxAttempts)
+        WHERE id = \(pending.id) AND attempts < \(Self.phoneCodeAttempts)
         RETURNING id
         """)
         if tries.isEmpty {
@@ -86,7 +86,7 @@ struct PhonesContext: Sendable {
         }
     }
 
-    func remove(for user: User) async throws {
+    func removePhone(for user: User) async throws {
         let userId = user.id
         try await repo.atomically { tx in
             _ = try await tx.update(User.self, id: userId, Changes<User>().setting(\.phone, to: nil).setting(\.phoneConfirmedAt, to: nil))
@@ -96,16 +96,16 @@ struct PhonesContext: Sendable {
         }
     }
 
-    func pending(for user: User, now: Date = .now) async throws -> PhoneCode? {
+    func pendingPhoneCode(for user: User, now: Date = .now) async throws -> PhoneCode? {
         let userId = user.id
         return try await repo.query(PhoneCode.self).where { $0.userId == userId && $0.expiresAt > now }.first()
     }
 
-    static func newCode() -> String {
+    static func newPhoneCode() -> String {
         String(format: "%06d", Int.random(in: 0 ..< 1_000_000))
     }
 
-    private static func problem(_ field: String, _ message: String) -> ValidationErrors {
+    static func problem(_ field: String, _ message: String) -> ValidationErrors {
         var errors = ValidationErrors()
         errors.add(field: field, message)
         return errors

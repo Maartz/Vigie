@@ -133,8 +133,8 @@ func auditPages() async throws {
 func apiPages() async throws {
     try await withTestDatabase(Vigie.self) { repo in
         let (ada, acme) = try await acme(monitors: 5, in: repo)
-        let admin = try await ApiTokensContext(member: #require(Member.of(ada, in: acme.id, repo: repo)), repo: repo)
-        let secret = try await admin.create(name: "Script", access: .read).secret
+        let admin = try await OrganizationsContext(member: #require(Member.of(ada, in: acme.id, repo: repo)), repo: repo)
+        let secret = try await admin.createToken(name: "Script", access: .read).secret
         let headers = ["Authorization": "Bearer \(secret)"]
         let app = try await TestApp(Vigie.self, repository: repo)
 

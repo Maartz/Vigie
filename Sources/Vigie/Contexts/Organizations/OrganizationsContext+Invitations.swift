@@ -3,21 +3,9 @@ import Roost
 /// Invitations to join an organization. Admins invite someone by email and revoke the
 /// invitation; the invited person accepts it, signed in with that email. Every step is
 /// audited, and the organization's open pages follow.
-struct InvitationsContext: Sendable {
-    let repo: any Repo
-    let mailer: any MailDelivery
-
-    init(repo: any Repo, mailer: any MailDelivery = Mailer.delivery) {
-        self.repo = repo
-        self.mailer = mailer
-    }
-
-    init(_ conn: Connection) {
-        self.init(repo: conn.repo(), mailer: conn.mailer)
-    }
-
+extension OrganizationsContext {
     /// The organization's open invitations, expired ones included, newest first.
-    func open(in organizationId: UUID) async throws -> [Invitation] {
+    func openInvitations(in organizationId: UUID) async throws -> [Invitation] {
         try await repo.query(Invitation.self)
             .where { $0.organizationId == organizationId && $0.acceptedAt.isNull() && $0.revokedAt.isNull() }
             .orderBy(\.createdAt, .desc)
@@ -98,7 +86,7 @@ struct InvitationsContext: Sendable {
 
     /// The invitation of `token` while its link works: nil once it expired, was accepted or
     /// was revoked, as for a token that never existed.
-    func pending(token: String) async throws -> Invitation? {
+    func invitation(token: String) async throws -> Invitation? {
         let hash = Auth.sha256Hex(token)
         guard let invitation = try await repo.query(Invitation.self).where({ $0.tokenHash == hash }).first(),
               invitation.isPending()
@@ -110,7 +98,7 @@ struct InvitationsContext: Sendable {
     @discardableResult
     func accept(token: String, as user: User) async throws -> Membership {
         let membership = try await repo.atomically { tx in try await Self.join(token: token, as: user, in: tx) }
-        await MembersContext.announce(membership.organizationId, repo: repo)
+        await Self.announce(membership.organizationId, repo: repo)
         return membership
     }
 
@@ -154,7 +142,7 @@ struct InvitationsContext: Sendable {
     }
 
     /// Revokes an open invitation of the member's organization: its link stops working.
-    func revoke(_ id: UUID, by member: Member) async throws {
+    func revokeInvitation(_ id: UUID, by member: Member) async throws {
         guard member.can(.manageMembers) else {
             throw NexusHTTPError(.forbidden, message: "Your role doesn't allow this")
         }
@@ -181,15 +169,5 @@ struct InvitationsContext: Sendable {
         return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") && !email.contains(where: \.isWhitespace)
     }
 
-    private static func problem(_ field: String, _ message: String) -> ValidationErrors {
-        var errors = ValidationErrors()
-        errors.add(field: field, message)
-        return errors
-    }
 
-    private static func refusal(_ message: String) -> ValidationErrors {
-        var errors = ValidationErrors()
-        errors.add(message)
-        return errors
-    }
 }

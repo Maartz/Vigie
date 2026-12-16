@@ -91,7 +91,7 @@ struct StatusPage: Sendable {
         _ email: String, to organizationId: UUID, now: Date = .now, repo: any Repo, mailer: any MailDelivery
     ) async throws {
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard InvitationsContext.looksLikeEmail(email) else {
+        guard OrganizationsContext.looksLikeEmail(email) else {
             var errors = ValidationErrors()
             errors.add(field: "email", "Enter a valid email address")
             throw errors

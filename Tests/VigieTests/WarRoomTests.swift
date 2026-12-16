@@ -286,7 +286,7 @@ func roomFollowsTheFeed() async throws {
         #expect(live.render(followed).html.contains("Looking at the load balancer"))
 
         let olives = try #require(try await Member.of(room.olive, in: room.acme.id, repo: repo)).membership.id
-        let admin = try await MembersContext(member: #require(Member.of(room.ada, in: room.acme.id, repo: repo)), repo: repo)
+        let admin = try await OrganizationsContext(member: #require(Member.of(room.ada, in: room.acme.id, repo: repo)), repo: repo)
         try await admin.deactivate(olives, reason: "Audit done")
         let closed = try await live.handleInfo(.changed, state: followed, conn: conn)
         #expect(live.render(closed).html.contains("Access removed"))

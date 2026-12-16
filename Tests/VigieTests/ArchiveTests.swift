@@ -53,7 +53,7 @@ func archivedMonitorsAreNotChecked() async throws {
         try await context.archive(site.id, reason: "Moved")
         try await context.archive(backups.id, reason: "Backups stopped")
 
-        #expect(try await CertificatesContext(repo: repo, mailer: TestDelivery()).due(at: .now).isEmpty)
+        #expect(try await UptimeContext(repo: repo, mailer: TestDelivery()).certificatesDue(at: .now).isEmpty)
         let app = try await TestApp(Vigie.self, repository: repo)
         try await app.jobs.triggerScheduled(CheckAllMonitorsJob.self)
         #expect(try await repo.query(Check.self).all().isEmpty)

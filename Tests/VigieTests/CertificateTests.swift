@@ -83,23 +83,23 @@ struct CertificateRuleTests {
 
     @Test("A certificate gets one warning in its last 14 days, and a renewed one gets its own")
     func warning() {
-        #expect(!CertificatesContext.warns(expiry: now.addingTimeInterval(15 * day), lastWarning: nil, at: now))
+        #expect(!UptimeContext.warns(expiry: now.addingTimeInterval(15 * day), lastWarning: nil, at: now))
         let expiry = now.addingTimeInterval(14 * day)
-        #expect(CertificatesContext.warns(expiry: expiry, lastWarning: nil, at: now))
-        #expect(!CertificatesContext.warns(expiry: expiry, lastWarning: now, at: now.addingTimeInterval(day)))
+        #expect(UptimeContext.warns(expiry: expiry, lastWarning: nil, at: now))
+        #expect(!UptimeContext.warns(expiry: expiry, lastWarning: now, at: now.addingTimeInterval(day)))
         // Renewed for 90 days: once inside the new certificate's last 14 days, a new warning.
         let renewed = now.addingTimeInterval(90 * day)
-        #expect(!CertificatesContext.warns(expiry: renewed, lastWarning: now, at: now.addingTimeInterval(2 * day)))
-        #expect(CertificatesContext.warns(expiry: renewed, lastWarning: now, at: renewed.addingTimeInterval(-13 * day)))
+        #expect(!UptimeContext.warns(expiry: renewed, lastWarning: now, at: now.addingTimeInterval(2 * day)))
+        #expect(UptimeContext.warns(expiry: renewed, lastWarning: now, at: renewed.addingTimeInterval(-13 * day)))
     }
 
     @Test("Says when a certificate expires or expired, in days")
     func expiryPhrase() {
-        #expect(CertificatesContext.expiryPhrase(now.addingTimeInterval(12.5 * day), at: now) == "expires in 12 days")
-        #expect(CertificatesContext.expiryPhrase(now.addingTimeInterval(1.2 * day), at: now) == "expires in 1 day")
-        #expect(CertificatesContext.expiryPhrase(now.addingTimeInterval(3600), at: now) == "expires today")
-        #expect(CertificatesContext.expiryPhrase(now.addingTimeInterval(-3600), at: now) == "expired today")
-        #expect(CertificatesContext.expiryPhrase(now.addingTimeInterval(-3.5 * day), at: now) == "expired 3 days ago")
+        #expect(UptimeContext.expiryPhrase(now.addingTimeInterval(12.5 * day), at: now) == "expires in 12 days")
+        #expect(UptimeContext.expiryPhrase(now.addingTimeInterval(1.2 * day), at: now) == "expires in 1 day")
+        #expect(UptimeContext.expiryPhrase(now.addingTimeInterval(3600), at: now) == "expires today")
+        #expect(UptimeContext.expiryPhrase(now.addingTimeInterval(-3600), at: now) == "expired today")
+        #expect(UptimeContext.expiryPhrase(now.addingTimeInterval(-3.5 * day), at: now) == "expired 3 days ago")
     }
 }
 
@@ -119,14 +119,14 @@ func certificatesDue() async throws {
         let shop = try await createMonitor(["name": "Shop", "kind": "http", "url": "https://shop.example"], for: owner, in: repo)
         _ = try await createMonitor(["name": "Blog", "kind": "http", "url": "http://blog.example"], for: owner, in: repo)
         _ = try await createMonitor(["name": "Backups", "kind": "heartbeat", "url": "", "periodMinutes": "60"], for: owner, in: repo)
-        let certificates = CertificatesContext(repo: repo, mailer: TestDelivery())
+        let certificates = UptimeContext(repo: repo, mailer: TestDelivery())
         let now = wholeSecondsNow()
 
-        #expect(try await certificates.due(at: now).map(\.id) == [shop.id])
-        try await certificates.record(now.addingTimeInterval(60 * 86400), for: shop, at: now)
+        #expect(try await certificates.certificatesDue(at: now).map(\.id) == [shop.id])
+        try await certificates.recordCertificate(now.addingTimeInterval(60 * 86400), for: shop, at: now)
         #expect(try await monitors(of: owner, in: repo).certificate(of: shop)?.expiresAt == now.addingTimeInterval(60 * 86400))
-        #expect(try await certificates.due(at: now.addingTimeInterval(23 * 3600)).isEmpty)
-        #expect(try await certificates.due(at: now.addingTimeInterval(86400)).map(\.id) == [shop.id])
+        #expect(try await certificates.certificatesDue(at: now.addingTimeInterval(23 * 3600)).isEmpty)
+        #expect(try await certificates.certificatesDue(at: now.addingTimeInterval(86400)).map(\.id) == [shop.id])
     }
 }
 
@@ -136,23 +136,23 @@ func certificateWarnings() async throws {
         let mailer = TestDelivery()
         let owner = try await makeUser("tls@vigie.test", in: repo)
         let shop = try await createMonitor(["name": "Shop", "kind": "http", "url": "https://shop.example"], for: owner, in: repo)
-        let certificates = CertificatesContext(repo: repo, mailer: mailer)
+        let certificates = UptimeContext(repo: repo, mailer: mailer)
         let stored = { try #require(try await repo.query(MonitorCertificate.self).where { $0.monitorId == shop.id }.first()) }
         let now = wholeSecondsNow()
         let expiry = now.addingTimeInterval(10 * 86400)
 
-        try await certificates.record(expiry, for: shop, at: now)
+        try await certificates.recordCertificate(expiry, for: shop, at: now)
         #expect(try await stored().expiresAt == expiry)
         #expect(try await stored().checkedAt == now)
         #expect(await mailer.sentEmails.map(\.subject) == ["Shop's certificate expires in 10 days"])
         #expect(await mailer.sentEmails.first?.body.hasPrefix("The TLS certificate of https://shop.example expires in 10 days") == true)
 
         // The next day's read finds the same certificate: no second mail.
-        try await certificates.record(expiry, for: shop, at: now.addingTimeInterval(86400))
+        try await certificates.recordCertificate(expiry, for: shop, at: now.addingTimeInterval(86400))
         // Renewed for 90 days, then a read that fails: the renewed expiry stays, without a mail.
         let renewed = now.addingTimeInterval(90 * 86400)
-        try await certificates.record(renewed, for: shop, at: now.addingTimeInterval(2 * 86400))
-        try await certificates.record(nil, for: shop, at: now.addingTimeInterval(3 * 86400))
+        try await certificates.recordCertificate(renewed, for: shop, at: now.addingTimeInterval(2 * 86400))
+        try await certificates.recordCertificate(nil, for: shop, at: now.addingTimeInterval(3 * 86400))
         #expect(try await stored().expiresAt == renewed)
         #expect(try await stored().checkedAt == now.addingTimeInterval(3 * 86400))
         #expect(try await repo.query(MonitorCertificate.self).all().count == 1)

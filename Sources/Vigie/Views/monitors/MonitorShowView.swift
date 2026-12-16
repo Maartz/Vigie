@@ -147,14 +147,14 @@ struct MonitorShowView {
     var certificateStatus: String {
         guard let certificate else { return "Not read yet" }
         guard let expiry = certificate.expiresAt else { return "Couldn't read it" }
-        let phrase = CertificatesContext.expiryPhrase(expiry, at: .now)
+        let phrase = UptimeContext.expiryPhrase(expiry, at: .now)
         return phrase.prefix(1).uppercased() + phrase.dropFirst()
     }
 
     /// In its last 14 days, or already expired: the owner was warned.
     var certificateSoon: Bool {
         guard let expiry = certificate?.expiresAt else { return false }
-        return expiry.timeIntervalSinceNow <= CertificatesContext.warningWindow
+        return expiry.timeIntervalSinceNow <= UptimeContext.certificateWarningWindow
     }
 
     var certificateDate: String {

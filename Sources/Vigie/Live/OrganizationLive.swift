@@ -66,8 +66,7 @@ struct OrganizationLive: LivePage {
         guard let member = try await Member.of(conn, in: state.organizationId) else {
             return State(organizationId: state.organizationId)
         }
-        let members = MembersContext(member: member, repo: conn.repo())
-        let invitations = InvitationsContext(conn)
+        let organizations = OrganizationsContext(conn, member: member)
         let values = event.values.compactMapValues(\.first)
         let reason = values["reason"] ?? ""
         var next = state
@@ -76,7 +75,7 @@ struct OrganizationLive: LivePage {
         do {
             switch (event.name, state.modal) {
             case ("invite", .invite?):
-                let (invitation, _) = try await invitations.invite(
+                let (invitation, _) = try await organizations.invite(
                     email: values["email"] ?? "", role: Self.role(values), external: values["external"] == "true", by: member
                 )
                 next.notice = "Invitation sent to \(invitation.email)."
@@ -85,14 +84,14 @@ struct OrganizationLive: LivePage {
                       let invitation = state.page?.invitations.first(where: { $0.id == id })
                 else { throw LiveError.invalidEvent }
                 do {
-                    try await invitations.invite(email: invitation.email, role: invitation.role, external: invitation.external, by: member)
+                    try await organizations.invite(email: invitation.email, role: invitation.role, external: invitation.external, by: member)
                 } catch let errors as ValidationErrors {
                     next.problem = (errors.fieldErrors.values.flatMap { $0 } + errors.modelErrors).joined(separator: ". ")
                     return next
                 }
                 next.notice = "Invitation sent again to \(invitation.email)."
             case let ("revoke", .revoke(invitation)?):
-                try await invitations.revoke(invitation.id, by: member)
+                try await organizations.revokeInvitation(invitation.id, by: member)
                 next.notice = "The invitation to \(invitation.email) no longer works."
             case ("rename", .rename?):
                 _ = try await OrganizationsContext(repo: conn.repo()).rename(state.organizationId, to: values["name"] ?? "", by: member)
@@ -132,22 +131,21 @@ struct OrganizationLive: LivePage {
                 try await OnCallContext(member: member, repo: conn.repo()).setChannel(values["url"] ?? "")
             case ("create-token", .newToken?):
                 let access = values["access"].flatMap(ApiToken.Access.init(rawValue:)) ?? .read
-                let (token, secret) = try await ApiTokensContext(member: member, repo: conn.repo())
-                    .create(name: values["name"] ?? "", access: access)
+                let (token, secret) = try await organizations.createToken(name: values["name"] ?? "", access: access)
                 // The modal stays open, on the secret: closing it is the reader's move.
                 next.modal = .tokenCreated(name: token.name, secret: secret)
                 return try await Self.reload(next, conn)
             case let ("revoke-token", .revokeToken(token)?):
-                try await ApiTokensContext(member: member, repo: conn.repo()).revoke(token.id)
+                try await organizations.revokeToken(token.id)
                 next.notice = "The token “\(token.name)” no longer works."
             case let ("change_role", .role(target, _)?):
-                try await members.changeRole(
+                try await organizations.changeRole(
                     target.membership.id, to: Self.role(values), external: values["external"] == "true", reason: reason
                 )
             case let ("deactivate", .deactivate(target, _)?):
-                try await members.deactivate(target.membership.id, reason: reason)
+                try await organizations.deactivate(target.membership.id, reason: reason)
             case let ("reactivate", .reactivate(target, _)?):
-                try await members.reactivate(target.membership.id, as: Self.role(values), reason: reason)
+                try await organizations.reactivate(target.membership.id, as: Self.role(values), reason: reason)
             case ("close-modal", _):
                 try LiveNavigation.patch(to: state.tab.path)
                 return state
@@ -202,13 +200,13 @@ struct OrganizationLive: LivePage {
         guard let organization = try await repo.get(Organization.self, id: member.organizationId) else {
             throw NexusHTTPError(.notFound, message: "No organization here")
         }
-        let members = MembersContext(member: member, repo: repo)
-        let invitations = member.can(.manageMembers) ? try await InvitationsContext(repo: repo).open(in: organization.id) : []
-        let tokens = member.can(.manageMembers) ? try await ApiTokensContext(member: member, repo: repo).list() : []
+        let organizations = OrganizationsContext(member: member, repo: repo)
+        let invitations = member.can(.manageMembers) ? try await organizations.openInvitations(in: organization.id) : []
+        let tokens = member.can(.manageMembers) ? try await organizations.tokens() : []
         let onCall = OnCallContext(member: member, repo: repo)
         return try await OrganizationView(
-            organization: organization, members: members.list(), me: member, invitations: invitations,
-            noResponder: !members.hasActiveResponder(), tokens: tokens.map { TokenRow(token: $0.token, creator: $0.creator) },
+            organization: organization, members: organizations.members(), me: member, invitations: invitations,
+            noResponder: !organizations.hasActiveResponder(), tokens: tokens.map { TokenRow(token: $0.token, creator: $0.creator) },
             schedule: onCall.schedule(), eligible: member.can(.manageOnCall) ? onCall.eligible() : [],
             // Since yesterday: the timeline starts at today's midnight.
             onCall: onCall.now(), covers: onCall.covers(from: Date.now.addingTimeInterval(-86400))

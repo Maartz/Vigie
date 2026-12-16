@@ -26,7 +26,7 @@ struct InvitationView {
     /// The page of `token`'s invitation while its link works, as someone logged out sees it.
     static func load(token: String, _ conn: Connection) async throws -> InvitationView? {
         let repo = conn.repo()
-        guard let invitation = try await InvitationsContext(conn).pending(token: token),
+        guard let invitation = try await OrganizationsContext(conn).invitation(token: token),
               let organization = try await repo.get(Organization.self, id: invitation.organizationId)
         else { return nil }
         let inviter = try await repo.get(User.self, id: invitation.invitedBy)?.email ?? "An admin"

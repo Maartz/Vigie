@@ -84,7 +84,7 @@ struct APIMonitorController {
     }
 
     /// The client, if its token writes; 403 otherwise.
-    private func writer() throws -> ApiTokensContext.Client {
+    private func writer() throws -> OrganizationsContext.Client {
         let client = try conn.apiClient
         guard client.token.access == .write else {
             throw NexusHTTPError(.forbidden, message: "This token only reads: create a read and write token")

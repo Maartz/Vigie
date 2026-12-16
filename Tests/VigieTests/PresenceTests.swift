@@ -63,7 +63,7 @@ func strangersAreRefused() async throws {
         outage.monitorId = shop.id
         outage.startedAt = .now
         let topic = try await "incident:\(repo.insert(outage).id)"
-        try await MembersContext(member: #require(Member.of(ada, in: acme.id, repo: repo)), repo: repo)
+        try await OrganizationsContext(member: #require(Member.of(ada, in: acme.id, repo: repo)), repo: repo)
             .deactivate(rexs, reason: "Contract ended")
 
         for user in [eve, rex, nil] as [User?] {
