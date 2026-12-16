@@ -47,11 +47,21 @@ EMAIL = {key: email for key, email, *_ in PEOPLE}
 ROTATION = ["rex", "sam", "lea", "max"]
 PHONE = {"rex": "+33600000001", "sam": "+33600000002", "lea": "+33600000003", "max": "+33600000004"}
 # Covers, in Paris time: who, for whom, from, to, created (minutes ago). `handoff` is the
-# last Monday 09:00; `tonight` the next full hour.
+# last Monday 09:00. The first is tonight's: Sam takes Rex's night, or, loaded on a Monday
+# morning when Rex's turn ends first, Léa takes Sam's first night (`night_by`, `night_for`).
 COVERS = [
-    ("sam", "rex", "tonight + interval '2 hours'", "tonight + interval '14 hours'", 40),
+    ("night_by", "night_for", "night", "night + interval '12 hours'", 40),
     ("lea", "sam", "handoff + interval '11 days 9 hours'", "handoff + interval '13 days 12 hours'", 35),
 ]
+def person_sql(key):
+    """A person's id in SQL: a literal, or the seed's variable for tonight's cover."""
+    return key if key.startswith("night_") else f"'{USER[key]}'"
+
+
+def email_sql(key):
+    return f"{key}_email" if key.startswith("night_") else f"'{EMAIL[key]}'"
+
+
 # The incidents that opened after the rotation was set up: Vigie mailed and texted the
 # person on call, Rex, instead of mailing every responder.
 PAGED = {1, 2}
@@ -197,9 +207,13 @@ DECLARE
     t0 constant timestamptz := now();
     -- In Paris time: the rotation's last handoff half an hour ago or before, Monday 09:00,
     -- when Rex's turn started (half an hour back, so that he was on call when the open
-    -- incidents started); and the next full hour.
+    -- incidents started); and tonight's cover.
     handoff timestamp;
-    tonight timestamp;
+    night timestamp;
+    night_by uuid;
+    night_for uuid;
+    night_by_email text;
+    night_for_email text;
 BEGIN
     IF EXISTS (SELECT 1 FROM organizations WHERE id = acme) THEN
         RAISE NOTICE 'The demo is already there.';
@@ -293,14 +307,22 @@ add("    handoff := date_trunc('week', (t0 - interval '30 minutes') AT TIME ZONE
 add("    IF handoff > (t0 - interval '30 minutes') AT TIME ZONE 'Europe/Paris' THEN")
 add("        handoff := handoff - interval '7 days';")
 add("    END IF;")
-add("    tonight := date_trunc('hour', t0 AT TIME ZONE 'Europe/Paris') + interval '1 hour';")
+add("    night := date_trunc('hour', t0 AT TIME ZONE 'Europe/Paris') + interval '3 hours';")
+add("    IF night + interval '12 hours' <= handoff + interval '7 days' THEN")
+add(f"        night_by := '{USER['sam']}'; night_by_email := '{EMAIL['sam']}';")
+add(f"        night_for := '{USER['rex']}'; night_for_email := '{EMAIL['rex']}';")
+add("    ELSE")
+add("        night := handoff + interval '7 days 9 hours';")
+add(f"        night_by := '{USER['lea']}'; night_by_email := '{EMAIL['lea']}';")
+add(f"        night_for := '{USER['sam']}'; night_for_email := '{EMAIL['sam']}';")
+add("    END IF;")
 add("    INSERT INTO rotations (id, organization_id, cadence, weekday, minute, time_zone, starts_at, updated_at)")
 add(f"        VALUES ('{ROTATION_ID}', acme, 'weekly', 2, 540, 'Europe/Paris', handoff AT TIME ZONE 'Europe/Paris', {ago(50)});")
 add("    INSERT INTO rotation_members (rotation_id, user_id, position) VALUES")
 add(",\n".join(f"        ('{ROTATION_ID}', '{USER[key]}', {i})" for i, key in enumerate(ROTATION)) + ";")
 add("    INSERT INTO on_call_covers (id, organization_id, user_id, starts_at, ends_at, created_by, created_at) VALUES")
 add(",\n".join(
-    f"        ('{cid(i)}', acme, '{USER[who]}', ({start}) AT TIME ZONE 'Europe/Paris', ({end}) AT TIME ZONE 'Europe/Paris', '{USER[who]}', {ago(created)})"
+    f"        ('{cid(i)}', acme, {person_sql(who)}, ({start}) AT TIME ZONE 'Europe/Paris', ({end}) AT TIME ZONE 'Europe/Paris', {person_sql(who)}, {ago(created)})"
     for i, (who, _for, start, end, created) in enumerate(COVERS)
 ) + ";")
 add("")
@@ -413,8 +435,8 @@ rows.append(
     f"         '{{\"handoff\":\"Mondays at 09:00, Europe/Paris\",\"members\":\"{', '.join(EMAIL[k] for k in ROTATION)}\"}}', NULL, {ago(50)})")
 for i, (who, whom, start, end, created) in enumerate(COVERS):
     rows.append(
-        f"        (acme, '{USER[who]}', '{EMAIL[who]}', 'on_call.cover_added', 'cover', '{cid(i)}',\n"
-        f"         json_build_object('covers', '{EMAIL[who]}', 'for', '{EMAIL[whom]}', 'from', to_char({start}, 'YYYY-MM-DD HH24:MI'),\n"
+        f"        (acme, {person_sql(who)}, {email_sql(who)}, 'on_call.cover_added', 'cover', '{cid(i)}',\n"
+        f"         json_build_object('covers', {email_sql(who)}, 'for', {email_sql(whom)}, 'from', to_char({start}, 'YYYY-MM-DD HH24:MI'),\n"
         f"             'to', to_char({end}, 'YYYY-MM-DD HH24:MI') || ', Europe/Paris')::text, NULL, {ago(created)})")
 add(",\n".join(rows) + ";")
 add("END")

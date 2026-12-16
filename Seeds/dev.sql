@@ -15,9 +15,13 @@ DECLARE
     t0 constant timestamptz := now();
     -- In Paris time: the rotation's last handoff half an hour ago or before, Monday 09:00,
     -- when Rex's turn started (half an hour back, so that he was on call when the open
-    -- incidents started); and the next full hour.
+    -- incidents started); and tonight's cover.
     handoff timestamp;
-    tonight timestamp;
+    night timestamp;
+    night_by uuid;
+    night_for uuid;
+    night_by_email text;
+    night_for_email text;
 BEGIN
     IF EXISTS (SELECT 1 FROM organizations WHERE id = acme) THEN
         RAISE NOTICE 'The demo is already there.';
@@ -136,7 +140,15 @@ BEGIN
     IF handoff > (t0 - interval '30 minutes') AT TIME ZONE 'Europe/Paris' THEN
         handoff := handoff - interval '7 days';
     END IF;
-    tonight := date_trunc('hour', t0 AT TIME ZONE 'Europe/Paris') + interval '1 hour';
+    night := date_trunc('hour', t0 AT TIME ZONE 'Europe/Paris') + interval '3 hours';
+    IF night + interval '12 hours' <= handoff + interval '7 days' THEN
+        night_by := 'd0000000-0000-4000-8000-000000000004'; night_by_email := 'sam@acme.test';
+        night_for := 'd0000000-0000-4000-8000-000000000003'; night_for_email := 'rex@acme.test';
+    ELSE
+        night := handoff + interval '7 days 9 hours';
+        night_by := 'd0000000-0000-4000-8000-000000000005'; night_by_email := 'lea@acme.test';
+        night_for := 'd0000000-0000-4000-8000-000000000004'; night_for_email := 'sam@acme.test';
+    END IF;
     INSERT INTO rotations (id, organization_id, cadence, weekday, minute, time_zone, starts_at, updated_at)
         VALUES ('b0000000-0000-4000-8000-000000000001', acme, 'weekly', 2, 540, 'Europe/Paris', handoff AT TIME ZONE 'Europe/Paris', t0 - interval '50 minutes');
     INSERT INTO rotation_members (rotation_id, user_id, position) VALUES
@@ -145,7 +157,7 @@ BEGIN
         ('b0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000005', 2),
         ('b0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000007', 3);
     INSERT INTO on_call_covers (id, organization_id, user_id, starts_at, ends_at, created_by, created_at) VALUES
-        ('b0000000-0000-4000-8000-000000000100', acme, 'd0000000-0000-4000-8000-000000000004', (tonight + interval '2 hours') AT TIME ZONE 'Europe/Paris', (tonight + interval '14 hours') AT TIME ZONE 'Europe/Paris', 'd0000000-0000-4000-8000-000000000004', t0 - interval '40 minutes'),
+        ('b0000000-0000-4000-8000-000000000100', acme, night_by, (night) AT TIME ZONE 'Europe/Paris', (night + interval '12 hours') AT TIME ZONE 'Europe/Paris', night_by, t0 - interval '40 minutes'),
         ('b0000000-0000-4000-8000-000000000101', acme, 'd0000000-0000-4000-8000-000000000005', (handoff + interval '11 days 9 hours') AT TIME ZONE 'Europe/Paris', (handoff + interval '13 days 12 hours') AT TIME ZONE 'Europe/Paris', 'd0000000-0000-4000-8000-000000000005', t0 - interval '35 minutes');
 
     -- Incidents, then their feeds and status page updates.
@@ -312,9 +324,9 @@ BEGIN
              || to_char((t0 + interval '60 minutes') AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC"}', NULL, t0 - interval '1 day'),
         (acme, 'd0000000-0000-4000-8000-000000000001', 'ada@acme.test', 'on_call.rotation_saved', 'rotation', 'b0000000-0000-4000-8000-000000000001',
          '{"handoff":"Mondays at 09:00, Europe/Paris","members":"rex@acme.test, sam@acme.test, lea@acme.test, max@partner.test"}', NULL, t0 - interval '50 minutes'),
-        (acme, 'd0000000-0000-4000-8000-000000000004', 'sam@acme.test', 'on_call.cover_added', 'cover', 'b0000000-0000-4000-8000-000000000100',
-         json_build_object('covers', 'sam@acme.test', 'for', 'rex@acme.test', 'from', to_char(tonight + interval '2 hours', 'YYYY-MM-DD HH24:MI'),
-             'to', to_char(tonight + interval '14 hours', 'YYYY-MM-DD HH24:MI') || ', Europe/Paris')::text, NULL, t0 - interval '40 minutes'),
+        (acme, night_by, night_by_email, 'on_call.cover_added', 'cover', 'b0000000-0000-4000-8000-000000000100',
+         json_build_object('covers', night_by_email, 'for', night_for_email, 'from', to_char(night, 'YYYY-MM-DD HH24:MI'),
+             'to', to_char(night + interval '12 hours', 'YYYY-MM-DD HH24:MI') || ', Europe/Paris')::text, NULL, t0 - interval '40 minutes'),
         (acme, 'd0000000-0000-4000-8000-000000000005', 'lea@acme.test', 'on_call.cover_added', 'cover', 'b0000000-0000-4000-8000-000000000101',
          json_build_object('covers', 'lea@acme.test', 'for', 'sam@acme.test', 'from', to_char(handoff + interval '11 days 9 hours', 'YYYY-MM-DD HH24:MI'),
              'to', to_char(handoff + interval '13 days 12 hours', 'YYYY-MM-DD HH24:MI') || ', Europe/Paris')::text, NULL, t0 - interval '35 minutes');

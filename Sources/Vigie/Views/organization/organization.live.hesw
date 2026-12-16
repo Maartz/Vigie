@@ -330,6 +330,7 @@
 
         <form :if={settingChannel} class="form-stack" method="post" esw-submit="channel">
             <div class="field"><.input field={form["url"]} label="Webhook URL" type="url" hint="A Slack incoming webhook, or a Discord channel's webhook. Leave it empty to stop posting." placeholder="https://hooks.slack.com/services/…" /></div>
+            <p class="muted" :if={channelHost != nil}>Vigie posts to <span class="mono">{channelHost ?? ""}</span> now. Paste a new URL to replace it, or save it empty to stop.</p>
             <p class="muted">Vigie posts who takes over at each handoff, and each cover added or removed. Incidents keep going to each monitor's own webhook.</p>
             <div class="modal-actions">
                 <a class="btn" href={tabPath} esw-patch>Cancel</a>

@@ -110,10 +110,12 @@ struct OnCallContext: Sendable {
         let admin = try admin()
         let organizationId = organizationId
         try await repo.atomically { tx in
-            guard let rotation = try await tx.query(Rotation.self).where({ $0.organizationId == organizationId }).first() else {
+            guard let rotation = try await tx.query(Rotation.self).where({ $0.organizationId == organizationId }).lock(.update).first() else {
                 throw NexusHTTPError(.notFound, message: "There's no rotation")
             }
             try await tx.delete(Rotation.self, id: rotation.id)
+            // A rotation set up again announces whoever is on call, even the same person.
+            _ = try await tx.update(Organization.self, id: organizationId, Changes<Organization>().setting(\.onCallAnnouncedUserId, to: nil))
             try await AuditLog.record(
                 "on_call.rotation_removed", by: admin.user, organization: organizationId,
                 subject: ("rotation", rotation.id.uuidString), in: tx
@@ -219,6 +221,10 @@ struct OnCallContext: Sendable {
         }
         let schedule = try await schedule()
         let message = try await repo.atomically { tx in
+            // Locked: of two removals at once, the second finds nothing to remove.
+            guard try await tx.query(OnCallCover.self).where({ $0.id == id }).lock(.update).first() != nil else {
+                throw NexusHTTPError(.notFound, message: "There's no such cover")
+            }
             try await tx.delete(OnCallCover.self, id: cover.id)
             try await AuditLog.record(
                 "on_call.cover_removed", by: member.user, organization: organizationId,
@@ -236,7 +242,18 @@ struct OnCallContext: Sendable {
 
     /// A `datetime-local` field's "2026-12-17T18:00", read in the rotation's time zone.
     static func parseField(_ value: String, in timeZone: TimeZone) -> Date? {
-        fieldFormat(timeZone).date(from: value.trimmingCharacters(in: .whitespaces))
+        guard let match = value.trimmingCharacters(in: .whitespaces).wholeMatch(of: /(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/),
+              let year = Int(match.1), let month = Int(match.2), let day = Int(match.3),
+              let hour = Int(match.4), let minute = Int(match.5)
+        else { return nil }
+        guard (1...12).contains(month), (1...31).contains(day), (0...23).contains(hour), (0...59).contains(minute) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        // A time the clocks skip, 02:30 the night they go forward, moves on by the gap.
+        guard let date = calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)),
+              calendar.component(.day, from: date) == day, calendar.component(.month, from: date) == month
+        else { return nil }
+        return date
     }
 
     /// `date` as a `datetime-local` field shows it, in the rotation's time zone.
@@ -289,6 +306,8 @@ struct OnCallContext: Sendable {
             let incident = try await repo.get(Incident.self, id: page.incidentId),
             let monitor = try await repo.get(Monitor.self, id: incident.monitorId),
             let user = try await repo.get(User.self, id: page.userId),
+            // The number may have changed hands since the page.
+            user.phone == phone, user.phoneConfirmedAt != nil,
             let member = try await Member.of(user, in: monitor.organizationId, repo: repo), member.can(.actOnIncident)
         else { return }
 
@@ -297,8 +316,11 @@ struct OnCallContext: Sendable {
             answer = "Vigie: reply 1 to take the incident."
         } else {
             if !incident.isClosed, !incident.isRecovered, incident.assigneeId == nil {
-                // Someone may take it in between: the answer reads it again either way.
-                try? await IncidentsContext(member: member, repo: repo).take(incident.id, onlyIfNobodyHasIt: true, byText: true)
+                // Someone may take it in between: the answer reads it again. Any other failure
+                // goes up, so that nobody is told it's theirs when it isn't.
+                do {
+                    try await IncidentsContext(member: member, repo: repo).take(incident.id, onlyIfNobodyHasIt: true, byText: true)
+                } catch is ValidationErrors {}
             }
             answer = try await taken(incident.id, by: user, monitor: monitor, in: repo)
         }
@@ -310,7 +332,8 @@ struct OnCallContext: Sendable {
         guard let incident = try await repo.get(Incident.self, id: id), !incident.isClosed, !incident.isRecovered else {
             return "Vigie: that incident is over."
         }
-        if let assignee = incident.assigneeId, assignee != user.id {
+        guard let assignee = incident.assigneeId else { return "Vigie: that didn't work. Reply 1 again." }
+        if assignee != user.id {
             let name = try await repo.get(User.self, id: assignee)?.displayName ?? "Someone"
             return "Vigie: \(name) has it already."
         }
@@ -352,34 +375,52 @@ struct OnCallContext: Sendable {
     static func announceHandoffs(at date: Date = .now, repo: any Repo, jobs: (any RoostJobQueue)?) async throws {
         guard let jobs else { return }
         let organizations = try await repo.query(Organization.self).where { $0.onCallWebhookUrl.isNotNull() }.select(\.id).all()
+        // One organization's failure doesn't keep the others from hearing their handoffs.
+        var failure: (any Error)?
         for organizationId in organizations {
-            let post: (url: String, text: String)? = try await repo.atomically { tx in
-                guard let organization = try await tx.query(Organization.self).where({ $0.id == organizationId }).lock().first(),
-                      let url = organization.onCallWebhookUrl,
-                      let schedule = try await Self.schedule(of: organizationId, in: tx)
-                else { return nil }
-                let context = OnCallContext(organizationId: organizationId, repo: tx)
-                guard let now = try await context.now(at: date), now.user != organization.onCallAnnouncedUserId else { return nil }
-                _ = try await tx.update(
-                    Organization.self, id: organizationId, Changes<Organization>().setting(\.onCallAnnouncedUserId, to: now.user)
-                )
-                let ids = [now.user] + [organization.onCallAnnouncedUserId, schedule.shift(at: date)?.member].compactMap { $0 }
-                let users = try await tx.query(User.self).where { $0.id.in(ids) }.all()
-                func name(_ id: UUID?) -> String? {
-                    users.first { $0.id == id }?.displayName
-                }
-                var text = "\(name(now.user) ?? "Someone") is on call until \(spoken(now.until, in: schedule.timeZone, zone: true))"
-                if now.cover != nil, let covered = name(schedule.shift(at: date)?.member) {
-                    text += ", covering for \(covered)"
-                }
-                if let previous = name(organization.onCallAnnouncedUserId) {
-                    text += ", after \(previous)"
-                }
-                return (url, text + ".")
+            do {
+                try await announceHandoff(of: organizationId, at: date, repo: repo, jobs: jobs)
+            } catch {
+                failure = failure ?? error
             }
-            if let post {
-                try await jobs.push(SendWebhookJob.self, parameters: .init(url: post.url, text: post.text))
+        }
+        if let failure { throw failure }
+    }
+
+    private static func announceHandoff(of organizationId: UUID, at date: Date, repo: any Repo, jobs: any RoostJobQueue) async throws {
+        let post: (url: String, text: String, previous: UUID?)? = try await repo.atomically { tx in
+            guard let organization = try await tx.query(Organization.self).where({ $0.id == organizationId }).lock().first(),
+                  let url = organization.onCallWebhookUrl,
+                  let schedule = try await Self.schedule(of: organizationId, in: tx)
+            else { return nil }
+            let context = OnCallContext(organizationId: organizationId, repo: tx)
+            guard let now = try await context.now(at: date), now.user != organization.onCallAnnouncedUserId else { return nil }
+            _ = try await tx.update(
+                Organization.self, id: organizationId, Changes<Organization>().setting(\.onCallAnnouncedUserId, to: now.user)
+            )
+            let ids = [now.user] + [organization.onCallAnnouncedUserId, schedule.shift(at: date)?.member].compactMap { $0 }
+            let users = try await tx.query(User.self).where { $0.id.in(ids) }.all()
+            func name(_ id: UUID?) -> String? {
+                users.first { $0.id == id }?.displayName
             }
+            var text = "\(name(now.user) ?? "Someone") is on call until \(spoken(now.until, in: schedule.timeZone, zone: true))"
+            if now.cover != nil, let covered = name(schedule.shift(at: date)?.member) {
+                text += ", covering for \(covered)"
+            }
+            if let previous = name(organization.onCallAnnouncedUserId) {
+                text += ", after \(previous)"
+            }
+            return (url, text + ".", organization.onCallAnnouncedUserId)
+        }
+        guard let post else { return }
+        do {
+            try await jobs.push(SendWebhookJob.self, parameters: .init(url: post.url, text: post.text))
+        } catch {
+            // Not posted: the next run tries again.
+            _ = try? await repo.update(
+                Organization.self, id: organizationId, Changes<Organization>().setting(\.onCallAnnouncedUserId, to: post.previous)
+            )
+            throw error
         }
     }
 

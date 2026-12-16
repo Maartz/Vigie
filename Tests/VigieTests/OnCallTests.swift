@@ -408,6 +408,11 @@ func channelSetByAdmins() async throws {
         #expect(event.action == "on_call.channel_changed")
         #expect(!event.details.contains("secret"))
 
+        // The modal never puts the saved URL back in its field: only its host shows.
+        let modal = try await connect(OrganizationLive(), at: "/organization/on-call?channel", as: acme.ada, in: acme.organization.id, repo: repo)
+        #expect(await modal.html.contains("Vigie posts to <span class=\"mono\">hooks.slack.com</span> now."))
+        #expect(await !modal.html.contains("secret"))
+
         try await admin.setChannel("")
         #expect(try await repo.get(Organization.self, id: acme.organization.id)?.onCallWebhookUrl == nil)
     }
@@ -459,4 +464,15 @@ func monitorsPageSaysWhoIsOnCall() async throws {
         let after = try await connect(MonitorsLive(), at: "/monitors", as: acme.owen, in: acme.organization.id, repo: repo)
         #expect(await after.html.contains(#"On call: <a href="/organization/on-call">Rex Alvarez</a>"#))
     }
+}
+
+@Test("A cover can start in the hour the clocks skip: it moves on by the gap")
+func coverTimeInSkippedHour() throws {
+    let zone = try #require(TimeZone(identifier: "Europe/Paris"))
+    // 28 March 2027, 02:00 CET jumps to 03:00 CEST.
+    #expect(OnCallContext.parseField("2027-03-28T02:30", in: zone) == (try Date("2027-03-28T01:30:00Z", strategy: .iso8601)))
+    #expect(OnCallContext.parseField("2027-03-28T01:30", in: zone) == (try Date("2027-03-28T00:30:00Z", strategy: .iso8601)))
+    #expect(OnCallContext.parseField("2027-02-30T10:00", in: zone) == nil)
+    #expect(OnCallContext.parseField("2027-03-28T25:00", in: zone) == nil)
+    #expect(OnCallContext.parseField("tomorrow", in: zone) == nil)
 }

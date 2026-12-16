@@ -151,11 +151,17 @@ func textsAreASCIIAndShort() async throws {
         let body = try #require(try await paged.texts().first?.body)
         let beforeLink = try #require(body.range(of: " http").map { String(body[..<$0.lowerBound]) })
         #expect(beforeLink.count <= 160)
+        // The name stops at 40 characters, which leaves room for the failure.
+        #expect(beforeLink.hasPrefix("Vigie: Cafe - paiements tres longs a n'en pl... is down (Connection refused"))
         let ascii = beforeLink.unicodeScalars.allSatisfy { $0.isASCII }
         #expect(ascii)
-        #expect(beforeLink.hasPrefix("Vigie: Cafe - paiements tres longs"))
-        #expect(beforeLink.hasSuffix("... is down. Reply 1 to take it."))
+        #expect(beforeLink.hasSuffix("finish). Reply 1 to take it."))
     }
+    // A failure too long to fit is left out.
+    let long = Texts.fit(name: String(repeating: "a", count: 50), detail: String(repeating: "b", count: 150)) { name, detail in
+        "Vigie: \(name) is down" + (detail.map { " (\($0))" } ?? "") + ". Reply 1 to take it."
+    }
+    #expect(long == "Vigie: \(String(repeating: "a", count: 37))... is down. Reply 1 to take it.")
     #expect(Texts.fit(name: "Léa", detail: "x") { name, detail in "\(name) (\(detail ?? "-"))" } == "Lea (x)")
 }
 
@@ -304,5 +310,36 @@ func devReplyTakes() async throws {
         #expect(try await paged.incident().assigneeId == paged.acme.rex.id)
         #expect(try await browser.get("/dev/texts").text.contains("Vigie: you have the Payments webhooks incident."))
         await app.shutdown()
+    }
+}
+
+@Test("A reply from a number that changed hands since the page takes nothing")
+func replyFromReassignedNumberGetsNothing() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let paged = try await Paged(in: repo)
+        try await paged.record("down", failure: "Connection refused")
+        // Rex drops his number, and someone else confirms it.
+        try await AccountsContext(repo: repo).removePhone(for: paged.acme.rex)
+        _ = try await repo.update(
+            User.self, id: paged.acme.owen.id,
+            Changes<User>().setting(\.phone, to: rexPhone).setting(\.phoneConfirmedAt, to: Date.now)
+        )
+        let before = try await paged.texts().count
+        try await OnCallContext.reply(from: rexPhone, body: "1", repo: repo)
+        #expect(try await paged.incident().assigneeId == nil)
+        #expect(try await paged.texts().count == before)
+    }
+}
+
+@Test("A webhook that fails says why without its URL's path, which holds its secret")
+func webhookFailureHidesPath() async throws {
+    try await withTestDatabase(Vigie.self) { repo in
+        let job = SendWebhookJob()
+        let parameters = SendWebhookJob.Parameters(url: "http://127.0.0.1:9/services/T0/B0/secret", text: "Hello")
+        let context = JobContext(repository: repo, queue: InMemoryJobQueue(runInline: false), mailer: TestDelivery())
+        let error = await #expect(throws: (any Error).self) { try await job.execute(parameters: parameters, context: context) }
+        let text = String(describing: try #require(error))
+        #expect(text.hasPrefix("Webhook to 127.0.0.1 failed: "))
+        #expect(!text.contains("secret"))
     }
 }

@@ -43,7 +43,8 @@ enum OrganizationModal: Sendable {
         } else if location.query["escalation"] != nil {
             self = .escalation(FormValues(["minutes": page.organization.escalationMinutes.map(String.init) ?? "off"]))
         } else if location.query["channel"] != nil {
-            self = .channel(FormValues(["url": page.organization.onCallWebhookUrl ?? ""]))
+            // Never the saved URL: its path is the webhook's secret.
+            self = .channel(FormValues(["url": ""]))
         } else if location.query["rotation"] != nil {
             self = .rotation(page.rotationForm)
         } else if location.query["remove-rotation"] != nil, page.schedule != nil {

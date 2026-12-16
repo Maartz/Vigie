@@ -131,15 +131,32 @@ struct SendWebhookJob: RoostJob {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Self.payload(parameters.text, for: url))
 
-        let (_, response) = try await URLSession.shared.data(for: request)
+        let response: URLResponse
+        do {
+            (_, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            // A URLError's description holds the whole URL, and a webhook's path its secret:
+            // the queue logs this error, so it names only the host.
+            throw WebhookFailure(host: url.host ?? "its host", reason: CheckMonitorJob.failure(error))
+        }
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200 ..< 300).contains(status) else {
-            throw URLError(.badServerResponse)
+            throw WebhookFailure(host: url.host ?? "its host", reason: "Bad response")
         }
         guard let incident = parameters.incidentId else { return }
         // Only the host: a webhook's path often holds its secret. An entry that can't be
         // written doesn't send the webhook again.
         try? await IncidentLog.write(.alertDelivered, body: "Webhook delivered to \(url.host ?? "its host")", incident: incident, in: context.repo())
         await IncidentEvent.broadcast(incident)
+    }
+
+    /// Why a webhook failed, without its URL's path.
+    struct WebhookFailure: Error, CustomStringConvertible {
+        let host: String
+        let reason: String
+
+        var description: String {
+            "Webhook to \(host) failed: \(reason)"
+        }
     }
 
     static func payload(_ text: String, for url: URL) -> [String: String] {

@@ -14,6 +14,8 @@ struct OutboxTexts: TextSender {
 }
 
 enum Texts {
+    static let nameLimit = 40
+
     static func sender(repo: any Repo) -> any TextSender {
         OutboxTexts(repo: repo)
     }
@@ -48,6 +50,8 @@ enum Texts {
     static func fit(
         name: String, detail: String?, limit: Int = 160, _ make: (_ name: String, _ detail: String?) -> String
     ) -> String {
+        // A monitor's name gets 40 characters at most.
+        let name = name.count > nameLimit ? String(name.prefix(nameLimit - 3)) + "..." : name
         let full = ascii(make(name, detail))
         if full.count <= limit { return full }
         let plain = ascii(make(name, nil))
