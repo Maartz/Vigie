@@ -15,4 +15,9 @@ struct Organization {
     @Column var onCallWebhookUrl: String?
     /// Whom the channel last heard was on call.
     @Column var onCallAnnouncedUserId: UUID?
+    /// The Twilio account that sends the organization's texts: its SID, the number texts
+    /// come from, and the auth token, sealed (see `Sealed`).
+    @Column var twilioAccountSid: String?
+    @Column var twilioFrom: String?
+    @Column var twilioAuthTokenSealed: String?
 }

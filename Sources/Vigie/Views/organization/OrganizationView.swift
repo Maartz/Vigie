@@ -14,6 +14,8 @@ enum OrganizationModal: Sendable {
     case removeRotation
     case cover(FormValues)
     case channel(FormValues)
+    /// The Twilio account texts go out from. Its form never holds the token.
+    case texts(FormValues)
     case newToken(FormValues)
     /// The token just created, whose secret shows this once.
     case tokenCreated(name: String, secret: String)
@@ -45,6 +47,8 @@ enum OrganizationModal: Sendable {
         } else if location.query["channel"] != nil {
             // Never the saved URL: its path is the webhook's secret.
             self = .channel(FormValues(["url": ""]))
+        } else if location.query["texts"] != nil {
+            self = .texts(FormValues(["sid": page.organization.twilioAccountSid ?? "", "from": page.organization.twilioFrom ?? ""]))
         } else if location.query["rotation"] != nil {
             self = .rotation(page.rotationForm)
         } else if location.query["remove-rotation"] != nil, page.schedule != nil {
@@ -70,14 +74,14 @@ enum OrganizationModal: Sendable {
     var target: Member? {
         switch self {
         case let .role(member, _), let .deactivate(member, _), let .reactivate(member, _): member
-        case .rename, .newOrganization, .invite, .revoke, .escalation, .newToken, .tokenCreated, .revokeToken, .rotation, .removeRotation, .cover, .channel: nil
+        case .rename, .newOrganization, .invite, .revoke, .escalation, .newToken, .tokenCreated, .revokeToken, .rotation, .removeRotation, .cover, .channel, .texts: nil
         }
     }
 
     var form: FormValues {
         switch self {
         case let .rename(form), let .role(_, form), let .deactivate(_, form), let .reactivate(_, form), let .invite(form),
-             let .escalation(form), let .newToken(form), let .rotation(form), let .cover(form), let .channel(form): form
+             let .escalation(form), let .newToken(form), let .rotation(form), let .cover(form), let .channel(form), let .texts(form): form
              case .newOrganization, .revoke, .tokenCreated, .revokeToken, .removeRotation: FormValues([:])
         }
     }
@@ -92,6 +96,8 @@ enum OrganizationModal: Sendable {
         case .rotation: .rotation(form)
         case .cover: .cover(form)
         case .channel: .channel(form)
+        // The token typed never comes back into the page.
+        case .texts: .texts(FormValues(form.values.filter { $0.key != "token" }, errors: form.errors))
         case .escalation: .escalation(form)
         case let .role(member, _): .role(member, form)
         case let .deactivate(member, _): .deactivate(member, form)
@@ -236,6 +242,7 @@ struct OrganizationView {
         case .removeRotation?: "Remove the rotation?"
         case .cover?: "Cover a shift"
         case .channel?: "On-call channel"
+        case .texts?: "Texts"
         case nil: ""
         }
     }
@@ -322,6 +329,14 @@ struct OrganizationView {
 
     var coveringShift: Bool {
         if case .cover? = modal {
+            true
+        } else {
+            false
+        }
+    }
+
+    var settingTexts: Bool {
+        if case .texts? = modal {
             true
         } else {
             false
@@ -437,6 +452,37 @@ struct OrganizationView {
 
     func dayClass(_ day: OnCallTimeline.Day) -> String {
         ["tl-day", day.weekend ? "weekend" : "", day.today ? "today" : ""].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// What the organization set up to send texts.
+    var textsSetup: TwilioAccount.Setup {
+        TwilioAccount.setup(of: organization)
+    }
+
+    var textsReady: Bool {
+        if case .ready = textsSetup { true } else { false }
+    }
+
+    var textsConnected: Bool {
+        textsSetup != .none
+    }
+
+    /// The Texts line of the On-call tab: the account, or what's missing.
+    var textsLine: String {
+        switch textsSetup {
+        case let .ready(account):
+            "Twilio, from \(account.from) (account \(OnCallContext.accountHint(account.sid)))."
+        case .unreadable:
+            "Re-enter the Twilio token: Vigie can't read it any more. Pages go by mail meanwhile."
+        case .none:
+            "Not set up. On-call needs texts: connect a Twilio account."
+                + (Texts.outboxFallback ? " Until then, texts go to /dev/texts." : " Until then, pages go by mail only.")
+        }
+    }
+
+    /// The URL to paste in Twilio, under the number's "A message comes in".
+    var textsWebhook: String {
+        (try? TwilioController.url(of: organization.id)) ?? ""
     }
 
     /// Where the channel posts: only its host, since a webhook's path holds its secret.

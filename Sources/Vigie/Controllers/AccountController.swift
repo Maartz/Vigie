@@ -57,7 +57,8 @@ struct AccountController: Controller {
         let user = try reader(conn)
         let phone = conn.bodyParams["phone"] ?? ""
         do {
-            try await AccountsContext(repo: conn.repo()).sendPhoneCode(to: phone, for: user)
+            let organization = try? await Member.current(conn).membership.organizationId
+            try await AccountsContext(repo: conn.repo()).sendPhoneCode(to: phone, for: user, organization: organization)
             return conn.putFlash(.info, "Code sent").redirect(to: "/account#phone")
         } catch let errors as ValidationErrors {
             var view = try await page(conn, user)

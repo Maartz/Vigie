@@ -39,7 +39,7 @@ extension MonitorAlert {
                     var delivered: UUID?
                     switch alert.channel {
                     case .email:
-                        try await mailer.deliver(Email(to: alert.destination, from: "Vigie <alerts@vigie.local>",
+                        try await mailer.deliver(Email(to: alert.destination, from: MailSender.named("Vigie"),
                                                        subject: alert.subject ?? "", body: alert.body))
                         // Only now does the feed say it was sent: in the transaction that dequeues it.
                         if let incident = alert.incidentId {
@@ -51,7 +51,16 @@ extension MonitorAlert {
                         // The job writes the feed's entry once the webhook answers.
                         try await jobs.push(SendWebhookJob.self, parameters: .init(url: alert.destination, text: alert.body, incidentId: alert.incidentId))
                     case .sms:
-                        try await Texts.sender(repo: tx).send(to: alert.destination, body: alert.body)
+                        let monitor = try await tx.getOrFail(Monitor.self, id: alert.monitorId)
+                        guard let sender = try await Texts.sender(for: monitor.organizationId, repo: tx) else {
+                            // Twilio was disconnected since: the text goes nowhere, and the feed says so.
+                            if let incident = alert.incidentId {
+                                try await IncidentLog.write(.note, body: "Couldn't text \(alert.destination): texts aren't set up.", incident: incident, in: tx)
+                                delivered = incident
+                            }
+                            break
+                        }
+                        try await sender.send(to: alert.destination, body: alert.body)
                         if let incident = alert.incidentId, let userId = alert.userId {
                             var page = Page()
                             page.incidentId = incident
@@ -97,7 +106,12 @@ extension MonitorAlert {
             alert.destination = recipient
             _ = try await tx.insert(alert)
         }
-        if let textBody {
+        if let textBody, !texts.isEmpty, try await Texts.sender(for: monitor.organizationId, repo: tx) == nil {
+            // In production without Twilio: the mail goes alone, and the feed says why.
+            if let incident {
+                try await IncidentLog.write(.note, body: "Texts aren't set up: the page went by mail only.", incident: incident, in: tx)
+            }
+        } else if let textBody {
             alert.channel = .sms
             alert.subject = nil
             alert.body = textBody

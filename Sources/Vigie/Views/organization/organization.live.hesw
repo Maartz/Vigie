@@ -169,6 +169,12 @@
                 <a class="btn small" :if={canManageOnCall && schedule == nil} href="/organization/on-call?rotation" esw-patch>Set up</a>
             </div>
             <div class="oncall-row">
+                <dt>Texts</dt>
+                <dd :if={textsReady}>{textsLine}</dd>
+                <dd :if={!textsReady} class="muted">{textsLine}</dd>
+                <a class="btn small" :if={canManageOnCall} href="/organization/on-call?texts" esw-patch>{textsConnected ? "Change" : "Connect Twilio"}</a>
+            </div>
+            <div class="oncall-row">
                 <dt>Channel</dt>
                 <dd :if={channelHost != nil}>Handoffs and covers go to <span class="mono">{channelHost ?? ""}</span>.</dd>
                 <dd :if={channelHost == nil} class="muted">None. Vigie can post each handoff and cover to a Slack or Discord channel.</dd>
@@ -335,6 +341,22 @@
             <div class="modal-actions">
                 <a class="btn" href={tabPath} esw-patch>Cancel</a>
                 <button class="btn primary" type="submit">Save</button>
+            </div>
+        </form>
+
+        <form :if={settingTexts} class="form-stack" method="post" esw-submit="texts">
+            <p class="muted">Vigie texts the person on call, and the codes that confirm phone numbers, from your own Twilio account.</p>
+            <div class="field"><.input field={form["sid"]} label="Account SID" hint="On the Twilio console's home page." placeholder="AC…" /></div>
+            <div class="field"><.input field={form["token"]} label="Auth token" type="password" hint={textsReady ? "Leave it empty to keep the current token." : "Next to the Account SID. Vigie keeps it encrypted and never shows it again."} /></div>
+            <div class="field"><.input field={form["from"]} label="Number texts come from" type="tel" hint="A number of the account that can send texts, with its country code." placeholder="+33 6 12 34 56 78" /></div>
+            <div class="texts-webhook">
+                <p class="muted">For replies, paste this URL in Twilio, on the number's page, under “A message comes in”:</p>
+                <code class="token-secret">{textsWebhook}</code>
+            </div>
+            <div class="modal-actions">
+                <button class="btn danger texts-disconnect" type="button" :if={textsConnected} esw-click="remove-texts">Disconnect Twilio</button>
+                <a class="btn" href={tabPath} esw-patch>Cancel</a>
+                <button class="btn primary" type="submit">Check and save</button>
             </div>
         </form>
 

@@ -1,0 +1,5 @@
+# Caddy gets and renews the certificate for VIGIE_DOMAIN on its own.
+{$VIGIE_DOMAIN} {
+	encode gzip
+	reverse_proxy vigie:8080
+}

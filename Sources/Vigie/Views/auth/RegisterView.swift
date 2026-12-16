@@ -11,6 +11,8 @@ struct RegisterView {
     var invitation: String? = nil
     /// The organization the invitation is for.
     var joining: String = ""
+    /// Registration is closed to the uninvited: the page says so instead of its form.
+    var inviteOnly = false
 
     /// The registration page of `token`'s invitation, the invited email filled in, or nil
     /// once the invitation no longer works.

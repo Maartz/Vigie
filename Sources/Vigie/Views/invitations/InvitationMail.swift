@@ -30,7 +30,7 @@ struct InvitationMail {
     }
 
     var email: Email {
-        Email(to: invitation.email, from: "Vigie <team@vigie.local>", subject: subject, body: body)
+        Email(to: invitation.email, from: MailSender.named("Vigie"), subject: subject, body: body)
     }
 
     static func article(_ role: Membership.Role) -> String {

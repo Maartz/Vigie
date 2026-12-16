@@ -19,7 +19,9 @@ extension AccountsContext {
     static let phoneCodeAttempts = 5
     static let phoneCodesPerHour = 5
 
-    func sendPhoneCode(to raw: String, for user: User, now: Date = .now) async throws {
+    /// Texts a code to `raw` from `organization`'s Twilio account: the organization the
+    /// reader is in.
+    func sendPhoneCode(to raw: String, for user: User, organization: UUID? = nil, now: Date = .now) async throws {
         guard let phone = PhoneNumber.normalized(raw) else {
             throw Self.problem("phone", "Write the number with its country code, like +1 1234 1234 12")
         }
@@ -28,6 +30,15 @@ extension AccountsContext {
 
         if try await repo.query(User.self).where({ $0.phone == phone && $0.id != userId }).first() != nil {
             throw Self.problem("phone", "This number belongs to another account")
+        }
+
+        let sender: (any TextSender)? = if let organization {
+            try await Texts.sender(for: organization, repo: repo)
+        } else {
+            Texts.outboxFallback ? OutboxTexts(repo: repo) : nil
+        }
+        guard let sender else {
+            throw Self.problem("phone", "Your organization hasn't set up texts yet: ask an admin.")
         }
 
         let code = Self.newPhoneCode()
@@ -43,7 +54,7 @@ extension AccountsContext {
             _ = try await tx.insert(pending)
         }
 
-        try await Texts.sender(repo: repo).send(
+        try await sender.send(
             to: phone, body: "Vigie code: \(code). It confirms this number for on-call alerts. It expires in 10 minutes."
         )
     }

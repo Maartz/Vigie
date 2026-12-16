@@ -755,6 +755,10 @@ dialog.modal[open]::backdrop { animation: backdrop-in 160ms ease-out; }
 .copy-secret { flex: none; gap: 6px; }
 .copy-secret.copied { border-color: var(--up); color: var(--up-text); }
 .secret-warning { margin: 0; font-size: 13.5px; color: var(--down-text); }
+.texts-webhook { display: grid; gap: 6px; }
+.texts-webhook p { margin: 0; font-size: 13.5px; }
+.texts-webhook .token-secret { user-select: all; }
+.modal-actions .texts-disconnect { margin-right: auto; }
 .api-help { padding: 14px 20px 18px; border-top: 1px solid var(--line); font-size: 13.5px; }
 .api-help summary { cursor: pointer; font-weight: 600; }
 .api-help p, .api-help ul { margin: 10px 0 0; color: var(--text-2); }

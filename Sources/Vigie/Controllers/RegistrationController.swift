@@ -18,7 +18,8 @@ struct RegistrationController: Controller {
             guard let view = try await RegisterView.invited(token, conn) else { return conn.redirect(to: "/invitations/\(token)") }
             return try conn.render(view, title: "Join \(view.joining)")
         }
-        return try conn.render(RegisterView(), title: "Register")
+        let inviteOnly = try await !AccountsContext(repo: conn.repo()).registrationOpen()
+        return try conn.render(RegisterView(inviteOnly: inviteOnly), title: "Register")
     }
 
     static func create(_ conn: Connection) async throws -> Connection {
@@ -35,8 +36,12 @@ struct RegistrationController: Controller {
             )
             return conn.loginUser(user, token: token).putFlash(.info, "Account created").redirectAfterLogin()
         } catch let errors as ValidationErrors {
-            let message = errors.fieldErrors.sorted { $0.key < $1.key }.flatMap { $0.value }.joined(separator: ". ")
-            return try conn.render(RegisterView(email: email, organization: organization, name: name, error: message), title: "Register", status: .unprocessableContent)
+            let message = (errors.modelErrors + errors.fieldErrors.sorted { $0.key < $1.key }.flatMap { $0.value }).joined(separator: ". ")
+            let inviteOnly = errors.modelErrors.contains(Registration.inviteOnlyMessage)
+            return try conn.render(
+                RegisterView(email: email, organization: organization, name: name, error: inviteOnly ? nil : message, inviteOnly: inviteOnly),
+                title: "Register", status: inviteOnly ? .forbidden : .unprocessableContent
+            )
         }
     }
 

@@ -59,6 +59,8 @@ enum AuditLog {
         "on_call.cover_added": "Added an on-call cover",
         "on_call.cover_removed": "Removed an on-call cover",
         "on_call.channel_changed": "Changed the on-call channel",
+        "on_call.texts_configured": "Connected Twilio for texts",
+        "on_call.texts_removed": "Disconnected Twilio",
     ]
 
     static func events(of organization: UUID, limit: Int = 200, in repo: any Repo) async throws -> [AuditEvent] {

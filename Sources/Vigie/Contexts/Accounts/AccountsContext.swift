@@ -15,6 +15,11 @@ struct AccountsContext: Sendable {
     /// Creates the account and its organization, which the new user administers. The
     /// registration form always sends a name; without one, pages show the email.
     func register(email: String, password: String, organization: String, name: String? = nil) async throws -> (User, String) {
+        guard try await registrationOpen() else {
+            var refused = ValidationErrors()
+            refused.add(Registration.inviteOnlyMessage)
+            throw refused
+        }
         let organization = organization.trimmingCharacters(in: .whitespacesAndNewlines)
         var errors = ValidationErrors()
         if let problem = OrganizationsContext.nameProblem(organization) {

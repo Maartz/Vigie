@@ -209,10 +209,9 @@ struct StatusPage: Sendable {
         ))
     }
 
-    /// "Acme status <status@vigie.local>", without what would break the header.
+    /// "Acme status <the instance's address>".
     private static func sender(_ organization: Organization) -> String {
-        let name = organization.name.filter { !"\"<>\r\n".contains($0) }
-        return "\(name) status <status@vigie.local>"
+        MailSender.named("\(organization.name) status")
     }
 
     private static func link(_ subscription: StatusSubscription) -> String {

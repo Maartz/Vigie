@@ -25,7 +25,7 @@ struct MonthlyReportJob: RoostJob {
                 for admin in try await OrganizationsContext(repo: repo).adminEmails(of: organization.id) {
                     do {
                         try await mailer.deliver(Email(
-                            to: admin, from: "Vigie <reports@vigie.local>",
+                            to: admin, from: MailSender.named("Vigie"),
                             subject: "\(organization.name) uptime report: \(month.name)", body: body, attachments: [attachment]
                         ))
                     } catch {

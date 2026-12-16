@@ -1,0 +1,72 @@
+# Vigie and its database, on any server with Docker.
+#
+#   cp example.env .env           # then fill it in
+#   docker compose up -d          # Vigie on port 8080, behind your own proxy
+#   docker compose --profile https up -d   # or with Caddy, for HTTPS on VIGIE_DOMAIN
+#
+# To compile the image here instead of pulling it, add -f compose.yaml -f compose.build.yaml.
+name: vigie
+
+x-database: &database
+  DB_HOST: db
+  DB_USER: vigie
+  DB_NAME: vigie
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vigie
+      POSTGRES_DB: vigie
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vigie -d vigie"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # Applies the migrations, then stops: Vigie starts only once it succeeded.
+  migrate:
+    image: ${VIGIE_IMAGE:-ghcr.io/maartz/vigie:latest}
+    command: ["migrate", "up"]
+    env_file: ${VIGIE_ENV_FILE:-.env}
+    environment: *database
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  vigie:
+    image: ${VIGIE_IMAGE:-ghcr.io/maartz/vigie:latest}
+    restart: unless-stopped
+    env_file: ${VIGIE_ENV_FILE:-.env}
+    environment: *database
+    ports:
+      - "${VIGIE_PORT:-8080}:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # HTTPS with a Let's Encrypt certificate for VIGIE_DOMAIN, whose DNS points here.
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    restart: unless-stopped
+    environment:
+      VIGIE_DOMAIN: ${VIGIE_DOMAIN:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on:
+      - vigie
+
+volumes:
+  db:
+  caddy:

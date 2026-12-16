@@ -298,13 +298,21 @@ struct OnCallContext: Sendable {
     /// nobody has it; Vigie answers what happened. Static: a text doesn't say its organization,
     /// the page does. A number without a recent page gets no answer. A provider's webhook
     /// will call it, as the dev page does.
-    static func reply(from phone: String, body: String, now: Date = .now, repo: any Repo) async throws {
+    /// With an `organization`, as from its Twilio webhook, only that organization's pages count.
+    static func reply(from phone: String, body: String, organization: UUID? = nil, now: Date = .now, repo: any Repo) async throws {
         try await Texts.keep(.incoming, phone: phone, body: body, in: repo)
         let since = now.addingTimeInterval(-replyWindow)
-        guard let page = try await repo.query(Page.self).where({ $0.phone == phone && $0.createdAt >= since })
-            .orderBy(\.createdAt, .desc).first(),
-            let incident = try await repo.get(Incident.self, id: page.incidentId),
-            let monitor = try await repo.get(Monitor.self, id: incident.monitorId),
+        // The newest page to this number, among the organization's when one is given.
+        var found: (Page, Incident, Monitor)?
+        for page in try await repo.query(Page.self).where({ $0.phone == phone && $0.createdAt >= since }).orderBy(\.createdAt, .desc).all() {
+            guard let incident = try await repo.get(Incident.self, id: page.incidentId),
+                  let monitor = try await repo.get(Monitor.self, id: incident.monitorId) else { continue }
+            if organization == nil || monitor.organizationId == organization {
+                found = (page, incident, monitor)
+                break
+            }
+        }
+        guard let (page, incident, monitor) = found,
             let user = try await repo.get(User.self, id: page.userId),
             // The number may have changed hands since the page.
             user.phone == phone, user.phoneConfirmedAt != nil,
@@ -324,7 +332,7 @@ struct OnCallContext: Sendable {
             }
             answer = try await taken(incident.id, by: user, monitor: monitor, in: repo)
         }
-        try await Texts.sender(repo: repo).send(to: phone, body: Texts.ascii(answer))
+        try await Texts.sender(for: monitor.organizationId, repo: repo)?.send(to: phone, body: Texts.ascii(answer))
     }
 
     /// What a reply "1" got: the incident, someone else had it, or it's over.
@@ -509,7 +517,7 @@ struct OnCallContext: Sendable {
 
     // MARK: - Inner workings
 
-    private func admin() throws -> Member {
+    func admin() throws -> Member {
         guard let member, member.can(.manageOnCall) else {
             throw NexusHTTPError(.forbidden, message: "Your role doesn't allow this")
         }
@@ -571,7 +579,7 @@ struct OnCallContext: Sendable {
         return "\(when), \(schedule.timeZone.identifier)"
     }
 
-    private static func problem(_ field: String, _ message: String) -> ValidationErrors {
+    static func problem(_ field: String, _ message: String) -> ValidationErrors {
         var errors = ValidationErrors()
         errors.add(field: field, message)
         return errors

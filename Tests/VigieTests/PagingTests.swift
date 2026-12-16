@@ -6,7 +6,7 @@ import Testing
 
 /// Acme's team (`OnCallTeam`) with Rex, Sam and Léa in a weekly rotation that has Rex on
 /// call now, and its "Payments webhooks" monitor, up.
-private struct Paged {
+struct Paged {
     let acme: OnCallTeam
     let monitor: Monitor
     let repo: any Repo

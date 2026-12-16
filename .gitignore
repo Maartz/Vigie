@@ -10,3 +10,6 @@ DerivedData/
 /*.dia
 /*.swiftdeps
 /*.swiftmodule
+
+# The secrets of a self-hosted Vigie (example.env is the template).
+.env

@@ -43,7 +43,10 @@ enum API {
     /// curl, whose `Accept: */*` would get the HTML page.
     static func browserPlugs() -> [Plug] {
         let csrf = roost_csrfProtection()
-        let protect: Plug = { conn in covers(conn) ? conn : try await csrf(conn) }
+        // Twilio's webhooks carry its signature instead, which their controller checks.
+        let protect: Plug = { conn in
+            covers(conn) || (conn.request.path ?? "").hasPrefix(TwilioController.prefix) ? conn : try await csrf(conn)
+        }
         let json: Plug = { conn in
             guard covers(conn) else { return conn }
             var copy = conn

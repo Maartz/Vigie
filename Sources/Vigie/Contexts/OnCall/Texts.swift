@@ -16,8 +16,23 @@ struct OutboxTexts: TextSender {
 enum Texts {
     static let nameLimit = 40
 
-    static func sender(repo: any Repo) -> any TextSender {
-        OutboxTexts(repo: repo)
+    /// Whether an organization without Twilio texts into the dev outbox: everywhere but in
+    /// production, where nothing would read it.
+    @TaskLocal static var outboxFallback = Roost.env != .prod
+
+    /// What sends the organization's texts: its Twilio account; without one, the dev
+    /// outbox, or nil in production.
+    static func sender(for organizationId: UUID, repo: any Repo) async throws -> (any TextSender)? {
+        let organization = try await repo.getOrFail(Organization.self, id: organizationId)
+        if case let .ready(account) = TwilioAccount.setup(of: organization) {
+            return TwilioTexts(account: account, repo: repo)
+        }
+        return outboxFallback ? OutboxTexts(repo: repo) : nil
+    }
+
+    /// Texts aren't set up: the reason a sender is nil.
+    struct NotSetUp: Error, CustomStringConvertible {
+        var description: String { "Texts aren't set up: connect a Twilio account in the On-call tab" }
     }
 
     @discardableResult

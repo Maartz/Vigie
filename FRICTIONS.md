@@ -1819,6 +1819,21 @@ Remarque de l'utilisateur : « ça me semble être une fuite ». Analyse de Clau
   d'écrire l'appel. L'erreur actuelle désigne au moins la bonne ligne du template.
 - **Statut : à signaler.**
 
+## 89. Pas d'aide pour chiffrer une valeur en base avec la clé de l'app
+
+- **Vu (16/12, Twilio par organisation) :** le token Twilio d'une organisation doit être
+  gardé chiffré en base. Roost scelle déjà son cookie de session en AES-256-GCM avec une
+  clé dérivée de `ROOST_SECRET_KEY_BASE`, mais rien de public ne permet de sceller autre
+  chose avec cette clé. En développement, la clé vient même de `.build/roost-session-key`,
+  que l'app ne devrait pas aller lire.
+- **Contourné :** `Outbound/Sealed.swift` refait la dérivation (HKDF-SHA256, un label par
+  usage) et le scellement avec swift-crypto, et prend une base fixe hors production
+  quand la variable manque.
+- **Attendu :** un `Roost.seal(_:purpose:)` / `Roost.open(_:purpose:)` sur la même clé que
+  les sessions, dans tous les environnements, et idéalement un type de colonne
+  `@Sealed var token: String?` qui s'en sert tout seul.
+- **Statut : à signaler.**
+
 ## 23. Pas d'équivalent des routes vérifiées (`~p`)
 
 - **Vu :** Vigie contient 29 chemins écrits en dur, dans des `redirect(to: "/...")`, des

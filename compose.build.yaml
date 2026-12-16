@@ -1,0 +1,10 @@
+# Compiles Vigie's image from this checkout instead of pulling it:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+# The compilation needs about 4 GB of memory: on a small server, pull the image.
+services:
+  migrate:
+    image: vigie:local
+    build: .
+  vigie:
+    image: vigie:local
+    build: .

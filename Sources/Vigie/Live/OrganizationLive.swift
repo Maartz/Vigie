@@ -9,7 +9,7 @@ import Roost
 /// `?role=<membership>`, `?deactivate=<membership>`, `?reactivate=<membership>`, `?token`
 /// and `?revoke-token=<token>`. Anyone can start a new organization from `?new`, and
 /// responders and admins cover a shift from `?cover`. Admins set the on-call channel from
-/// `?channel`.
+/// `?channel`, and the Twilio account texts go out from, from `?texts`.
 struct OrganizationLive: LivePage {
     typealias Info = OrganizationEvent
 
@@ -127,6 +127,12 @@ struct OrganizationLive: LivePage {
             case ("remove-cover", _):
                 guard let id = event.value("id", as: UUID.self) else { throw LiveError.invalidEvent }
                 try await OnCallContext(member: member, repo: conn.repo(), jobs: conn[JobQueueKey.self]).removeCover(id)
+            case ("texts", .texts?):
+                try await OnCallContext(member: member, repo: conn.repo()).setTexts(
+                    sid: values["sid"] ?? "", token: values["token"] ?? "", from: values["from"] ?? ""
+                )
+            case ("remove-texts", .texts?):
+                try await OnCallContext(member: member, repo: conn.repo()).removeTexts()
             case ("channel", .channel?):
                 try await OnCallContext(member: member, repo: conn.repo()).setChannel(values["url"] ?? "")
             case ("create-token", .newToken?):

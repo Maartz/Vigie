@@ -12,6 +12,9 @@ func publicRoutes() -> [Route] {
     DELETE("/subscriptions/:token", SubscriptionController.self, .unsubscribe)
     GET("/", PageController.self, .home)
     GET("/health", HealthController.self, .show)
+    GET("/health/checks", HealthController.self, .checks)
     GET("/ping/:token", UptimeController.self, .ping)
+    // Twilio forwards the replies to an organization's number here, signed with its token.
+    POST("/webhooks/twilio/:organization", TwilioController.self, .reply)
     GET("/badge/:id", UptimeController.self, .badge)
 }

@@ -9,4 +9,6 @@ DerivedData/
 FRICTIONS.md
 Dockerfile
 .dockerignore
-fly.toml
+compose*.yaml
+Caddyfile
+example.env

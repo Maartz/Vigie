@@ -7,7 +7,7 @@ import Testing
 @Test("Without a provider, a text lands in the outbox")
 func outboxKeepsTexts() async throws {
     try await withTestDatabase(Vigie.self) { repo in
-        try await Texts.sender(repo: repo).send(to: "+33612345678", body: "Hi")
+        try await OutboxTexts(repo: repo).send(to: "+33612345678", body: "Hi")
         let texts = try await repo.query(TextMessage.self).all()
         #expect(texts.count == 1)
         #expect(texts.first?.direction == .outgoing)
@@ -35,7 +35,7 @@ func devTextsPage() async throws {
         #expect(empty.status == .ok)
         #expect(empty.text.contains("No text yet"))
 
-        try await Texts.sender(repo: repo).send(to: "+33612345678", body: "Vigie code: 123456.")
+        try await OutboxTexts(repo: repo).send(to: "+33612345678", body: "Vigie code: 123456.")
         let page = try await browser.get("/dev/texts")
         #expect(page.text.contains(#"id="to-33612345678""#))
         #expect(page.text.contains("Vigie code: 123456."))

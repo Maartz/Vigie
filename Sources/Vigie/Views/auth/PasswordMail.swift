@@ -2,7 +2,7 @@ import Roost
 
 /// The emails about a password: the reset link, and the notice that it changed.
 enum PasswordMail {
-    static let from = "Vigie <team@vigie.local>"
+    static var from: String { MailSender.named("Vigie") }
 
     static func reset(for user: User, token: String) -> Email {
         let link = (try? Roost.url("/auth/reset/\(token)")) ?? "/auth/reset/\(token)"

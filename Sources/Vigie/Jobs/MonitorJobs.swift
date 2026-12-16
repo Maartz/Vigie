@@ -17,6 +17,8 @@ struct CheckAllMonitorsJob: RoostJob {
                 try await uptime.record("down", failure: "No ping for \(silence.spoken)", for: monitor)
             }
         }
+        // Only once the round went out: a failure above throws before it.
+        await Heartbeat.beat(Heartbeat.configured)
     }
 }
 

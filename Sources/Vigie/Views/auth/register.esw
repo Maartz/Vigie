@@ -9,6 +9,9 @@
             <p class="eyebrow">Invitation</p>
             <h1>Join <%= joining %></h1>
             <p class="muted">Create your account to accept the invitation.</p>
+            <% } else if inviteOnly { %>
+            <h1>Invite-only</h1>
+            <p class="muted"><%= Registration.inviteOnlyMessage %> The invitation's link brings you back here to create your account.</p>
             <% } else { %>
             <h1>Create your account</h1>
             <p class="muted">Watch your sites every minute, and hear about it when one goes down.</p>
@@ -17,6 +20,7 @@
         <% if let error { %>
         <p role="alert" class="error"><%= error %></p>
         <% } %>
+        <% if !inviteOnly { %>
         <.form action="/auth/register" method="post" class="form-stack">
             <label>Your name<input type="text" name="name" value="<%= name %>" autocomplete="name" required maxlength="80"></label>
             <% if let invitation { %>
@@ -36,6 +40,7 @@
             <.button primary>Create account and join</.button>
             <% } %>
         </.form>
+        <% } %>
     </section>
     <p class="muted center">Already have an account? <a href="/auth/login">Log in</a></p>
 </main>
